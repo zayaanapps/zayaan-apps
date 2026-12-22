@@ -27,6 +27,7 @@ import com.example.data.StoreRepository
 import com.example.data.UserInstalledAppRecord
 import com.example.data.UserPreference
 import com.example.data.isAdminEmail
+import com.example.data.isSemanticVersionString
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -554,9 +555,17 @@ class StoreViewModel(
                 .takeIf { it.contains("github.com/", ignoreCase = true) }
                 ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
             val targetApp = if (resolved != null) {
+                val replaceVersion = !isSemanticVersionString(rawApp.versionName) &&
+                    isSemanticVersionString(resolved.tagName)
                 rawApp.copy(
                     versionName = resolved.tagName.ifBlank { rawApp.versionName },
-                    versionCode = maxOf(rawApp.versionCode, resolved.versionCode),
+                    versionCode = if (replaceVersion && resolved.versionCode > 0L) {
+                        resolved.versionCode
+                    } else if (resolved.versionCode > 0L) {
+                        maxOf(rawApp.versionCode, resolved.versionCode)
+                    } else {
+                        rawApp.versionCode
+                    },
                     apkDownloadUrl = resolved.browserDownloadUrl,
                     apkFileSize = resolved.fileSizeFormatted.ifBlank { rawApp.apkFileSize },
                     releaseNotes = resolved.releaseNotes.ifBlank { rawApp.releaseNotes },
@@ -662,14 +671,25 @@ class StoreViewModel(
                     } ?: continue
                     val remoteVerName = resolved.tagName.trim()
                     val remoteVerCode = resolved.versionCode
+                    val existingIsNonSemantic = !isSemanticVersionString(app.versionName)
+                    val existingLooksBogus10000 = existingIsNonSemantic && app.versionCode == 10000L
+                    val needsTagRepair = (existingIsNonSemantic || existingLooksBogus10000) &&
+                        (isSemanticVersionString(remoteVerName) || (remoteVerCode > 0L && remoteVerCode != app.versionCode))
                     val hasNewerRelease =
-                        (remoteVerCode > app.versionCode && remoteVerCode > 0L) ||
-                            (remoteVerName.isNotBlank() && !remoteVerName.equals(app.versionName.trim(), ignoreCase = true)) ||
+                        needsTagRepair ||
+                            (remoteVerCode > app.versionCode && remoteVerCode > 0L) ||
+                            (remoteVerName.isNotBlank() && isSemanticVersionString(remoteVerName) &&
+                                !remoteVerName.equals(app.versionName.trim().removePrefix("v").removePrefix("V"), ignoreCase = true)) ||
                             (app.apkDownloadUrl.isBlank() && resolved.browserDownloadUrl.isNotBlank())
                     if (hasNewerRelease) {
+                        val finalCode = when {
+                            needsTagRepair && remoteVerCode > 0L -> remoteVerCode
+                            remoteVerCode > 0L -> maxOf(app.versionCode, remoteVerCode)
+                            else -> app.versionCode
+                        }
                         val updatedApp = app.copy(
                             versionName = remoteVerName.ifBlank { app.versionName },
-                            versionCode = maxOf(app.versionCode, remoteVerCode),
+                            versionCode = finalCode,
                             apkDownloadUrl = resolved.browserDownloadUrl.ifBlank { app.apkDownloadUrl },
                             apkFileSize = resolved.fileSizeFormatted.ifBlank { app.apkFileSize },
                             releaseNotes = resolved.releaseNotes.ifBlank { app.releaseNotes },
@@ -677,7 +697,7 @@ class StoreViewModel(
                         )
                         val key = updatedApp.appId.ifBlank { updatedApp.docId }
                         updatedById[key] = updatedApp
-                        updatedCount++
+                        if (!needsTagRepair) updatedCount++
                         if (isAuthenticated && _isTrustedAdmin.value) {
                             repository.updateApp(updatedApp, currentUserId)
                         }
@@ -1118,9 +1138,17 @@ class StoreViewModel(
                 ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
 
             if (resolved != null) {
+                val replaceVersion = !isSemanticVersionString(app.versionName) &&
+                    isSemanticVersionString(resolved.tagName)
                 val updatedApp = app.copy(
                     versionName = resolved.tagName.ifBlank { app.versionName },
-                    versionCode = maxOf(app.versionCode, resolved.versionCode),
+                    versionCode = if (replaceVersion && resolved.versionCode > 0L) {
+                        resolved.versionCode
+                    } else if (resolved.versionCode > 0L) {
+                        maxOf(app.versionCode, resolved.versionCode)
+                    } else {
+                        app.versionCode
+                    },
                     apkDownloadUrl = resolved.browserDownloadUrl,
                     apkFileSize = resolved.fileSizeFormatted.ifBlank { app.apkFileSize },
                     releaseNotes = resolved.releaseNotes.ifBlank { app.releaseNotes },
@@ -1234,9 +1262,17 @@ class StoreViewModel(
                     .takeIf { it.contains("github.com/", ignoreCase = true) }
                     ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
                 val app = if (resolved != null) {
+                    val replaceVersion = !isSemanticVersionString(rawApp.versionName) &&
+                        isSemanticVersionString(resolved.tagName)
                     rawApp.copy(
                         versionName = resolved.tagName.ifBlank { rawApp.versionName },
-                        versionCode = maxOf(rawApp.versionCode, resolved.versionCode),
+                        versionCode = if (replaceVersion && resolved.versionCode > 0L) {
+                            resolved.versionCode
+                        } else if (resolved.versionCode > 0L) {
+                            maxOf(rawApp.versionCode, resolved.versionCode)
+                        } else {
+                            rawApp.versionCode
+                        },
                         apkDownloadUrl = resolved.browserDownloadUrl,
                         apkFileSize = resolved.fileSizeFormatted.ifBlank { rawApp.apkFileSize },
                         releaseNotes = resolved.releaseNotes.ifBlank { rawApp.releaseNotes },

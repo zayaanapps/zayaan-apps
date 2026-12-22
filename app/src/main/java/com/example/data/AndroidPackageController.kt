@@ -477,7 +477,12 @@ class AndroidPackageController(private val context: Context) {
      * Inspects the Android device's PackageManager for the given packageName and compares
      * its installed versionCode against the store catalog's latest versionCode.
      */
-    fun getInstalledStatus(packageName: String, storeVersionCode: Long): InstalledAppStatus {
+    fun getInstalledStatus(
+        packageName: String,
+        storeVersionCode: Long,
+        storeVersionName: String = "",
+        releaseNotes: String = ""
+    ): InstalledAppStatus {
         if (packageName.isBlank()) {
             return InstalledAppStatus(packageName = "", installed = false)
         }
@@ -495,13 +500,44 @@ class AndroidPackageController(private val context: Context) {
                 @Suppress("DEPRECATION")
                 packageInfo.versionCode.toLong()
             }
-            val installedName = packageInfo.versionName ?: "1.0.0.1"
+            val installedName = packageInfo.versionName ?: ""
+
+            val effective = resolveEffectiveStoreVersion(
+                versionName = storeVersionName,
+                versionCode = storeVersionCode,
+                releaseNotes = releaseNotes
+            )
+            val remoteCode = effective.versionCode
+            val remoteName = effective.versionName
+            val rawTagIsSemantic = storeVersionName.isBlank() || isSemanticVersionString(storeVersionName)
+
+            val hasUpdate = when {
+                // If stored version was a non-semantic rolling tag (e.g. "app-latest") and we
+                // couldn't verify a real build number > installedCode, don't falsely claim an update.
+                !rawTagIsSemantic && remoteCode <= 0L && !isSemanticVersionString(remoteName) -> false
+                remoteCode > 0L -> {
+                    if (remoteCode == installedCode) {
+                        false
+                    } else if (!rawTagIsSemantic && isSemanticVersionString(remoteName) && isSemanticVersionString(installedName) &&
+                        compareSemanticVersions(remoteName, installedName) == 0
+                    ) {
+                        false
+                    } else {
+                        remoteCode > installedCode
+                    }
+                }
+                isSemanticVersionString(remoteName) && isSemanticVersionString(installedName) -> {
+                    compareSemanticVersions(remoteName, installedName) > 0
+                }
+                else -> false
+            }
+
             InstalledAppStatus(
                 packageName = packageName,
                 installed = true,
                 installedVersionName = installedName,
                 installedVersionCode = installedCode,
-                updateAvailable = storeVersionCode > installedCode
+                updateAvailable = hasUpdate
             )
         } catch (_: PackageManager.NameNotFoundException) {
             InstalledAppStatus(
@@ -522,14 +558,25 @@ class AndroidPackageController(private val context: Context) {
     fun inspectPackage(
         packageName: String,
         remoteVersionCode: Long,
-        remoteVersionName: String = ""
-    ): InstalledAppStatus = getInstalledStatus(packageName, remoteVersionCode)
+        remoteVersionName: String = "",
+        releaseNotes: String = ""
+    ): InstalledAppStatus = getInstalledStatus(
+        packageName = packageName,
+        storeVersionCode = remoteVersionCode,
+        storeVersionName = remoteVersionName,
+        releaseNotes = releaseNotes
+    )
 
     fun scanCatalogStatus(apps: List<StoreApp>): Map<String, InstalledAppStatus> {
         val result = mutableMapOf<String, InstalledAppStatus>()
         for (app in apps) {
             if (app.packageName.isNotBlank()) {
-                result[app.packageName] = getInstalledStatus(app.packageName, app.versionCode)
+                result[app.packageName] = getInstalledStatus(
+                    packageName = app.packageName,
+                    storeVersionCode = app.versionCode,
+                    storeVersionName = app.versionName,
+                    releaseNotes = app.releaseNotes
+                )
             }
         }
         return result
@@ -1349,9 +1396,11 @@ class AndroidPackageController(private val context: Context) {
     }
 
     private fun computeVersionCodeFromTag(tagName: String): Long {
-        val parts = tagName.split('.')
-        val lastSegment = parts.lastOrNull()?.filter { it.isDigit() }?.toLongOrNull() ?: 1L
-        val major = parts.getOrNull(0)?.filter { it.isDigit() }?.toLongOrNull() ?: 1L
+        if (!isSemanticVersionString(tagName)) return 0L
+        val clean = tagName.trim().removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
+        val parts = clean.split('.')
+        val lastSegment = parts.lastOrNull()?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
+        val major = parts.getOrNull(0)?.filter { it.isDigit() }?.toLongOrNull() ?: return 0L
         val minor = parts.getOrNull(1)?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
         return if (lastSegment > 100L) {
             lastSegment
@@ -1455,9 +1504,32 @@ class AndroidPackageController(private val context: Context) {
             val primaryAsset = apkAssets.firstOrNull() ?: return@withContext null
 
             val rawTag = finalRelease.optString("tag_name", "").removePrefix("v").removePrefix("V").trim()
+            val releaseTitle = finalRelease.optString("name", "").trim()
             val htmlUrl = finalRelease.optString("html_url", "https://github.com/$owner/$repo/releases/latest")
             val rawBody = finalRelease.optString("body", "")
-            val releaseNotes = cleanGitHubReleaseNotes(rawBody, rawTag.ifBlank { "1.0.0" })
+            val releaseTextMeta = extractVersionInfoFromText(rawBody, releaseTitle, primaryAsset.name)
+            val tagLooksLikeVersion = isSemanticVersionString(rawTag)
+
+            // Single Git Tree fetch used for Gradle/Manifest/strings.xml AND icon discovery
+            val (resolvedBranch, treePaths) = fetchRepoTreePaths(owner, repo, defaultBranch)
+            val buildMeta = resolveRepoBuildMetadata(owner, repo, resolvedBranch, treePaths)
+            val exactIcon = resolveExactAppIconUrlFromTree(owner, repo, resolvedBranch, treePaths) ?: ""
+            val suggestedCategory = inferCategoryFromRepo(topics, repoDescription, repo)
+
+            val finalVersionName = when {
+                tagLooksLikeVersion -> rawTag
+                releaseTextMeta.versionName.isNotBlank() -> releaseTextMeta.versionName
+                buildMeta.versionName.isNotBlank() -> buildMeta.versionName
+                rawTag.isNotBlank() -> rawTag
+                else -> ""
+            }
+            val finalVersionCode = when {
+                releaseTextMeta.versionCode > 0L -> releaseTextMeta.versionCode
+                buildMeta.versionCode > 0L -> buildMeta.versionCode
+                isSemanticVersionString(finalVersionName) -> computeVersionCodeFromTag(finalVersionName)
+                else -> 0L
+            }
+            val releaseNotes = cleanGitHubReleaseNotes(rawBody, finalVersionName.ifBlank { rawTag })
 
             // Prefer GitHub's verified asset SHA-256 digest if present, otherwise parse release body
             val parsedSha256 = primaryAsset.sha256Digest.ifBlank {
@@ -1471,25 +1543,6 @@ class AndroidPackageController(private val context: Context) {
                 fetchRemoteContentLength(primaryAsset.downloadUrl)
             }
             val formattedSize = formatExactFileSize(exactBytes)
-
-            // Single Git Tree fetch used for Gradle/Manifest/strings.xml AND icon discovery
-            val (resolvedBranch, treePaths) = fetchRepoTreePaths(owner, repo, defaultBranch)
-            val buildMeta = resolveRepoBuildMetadata(owner, repo, resolvedBranch, treePaths)
-            val exactIcon = resolveExactAppIconUrlFromTree(owner, repo, resolvedBranch, treePaths) ?: ""
-            val suggestedCategory = inferCategoryFromRepo(topics, repoDescription, repo)
-
-            val tagLooksLikeVersion = Regex("""^\d+(\.\d+)+""").containsMatchIn(rawTag)
-            val finalVersionName = when {
-                buildMeta.versionName.isNotBlank() && !tagLooksLikeVersion -> buildMeta.versionName
-                rawTag.isNotBlank() -> rawTag
-                buildMeta.versionName.isNotBlank() -> buildMeta.versionName
-                else -> "1.0.0"
-            }
-            val finalVersionCode = if (buildMeta.versionCode > 0L) {
-                buildMeta.versionCode
-            } else {
-                computeVersionCodeFromTag(finalVersionName)
-            }
             val finalAppName = buildMeta.appName.ifBlank { humanizeRepoName(repo) }
 
             ResolvedGitHubReleaseAsset(

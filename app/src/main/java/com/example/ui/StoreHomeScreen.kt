@@ -83,6 +83,8 @@ import com.example.data.InstalledPackageStatus
 import com.example.data.SortOption
 import com.example.data.StoreApp
 import com.example.data.StoreNotification
+import com.example.data.formatDisplayVersion
+import com.example.data.resolveEffectiveStoreVersion
 import java.util.Locale
 
 private val SIMPLE_SORT_OPTIONS = listOf(
@@ -866,8 +868,11 @@ private fun FeaturedAppSpotlightCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val cardVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
+                    formatDisplayVersion(resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes).versionName)
+                }
                 Text(
-                    text = "v${app.versionName} · ${app.apkFileSize}",
+                    text = if (app.apkFileSize.isNotBlank()) "$cardVer · ${app.apkFileSize}" else cardVer,
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 1
@@ -943,8 +948,11 @@ fun StoreAppListRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val rowVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
+                        formatDisplayVersion(resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes).versionName)
+                    }
                     Text(
-                        text = "v${app.versionName} · ${app.apkFileSize}",
+                        text = if (app.apkFileSize.isNotBlank()) "$rowVer · ${app.apkFileSize}" else rowVer,
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )

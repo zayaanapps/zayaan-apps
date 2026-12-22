@@ -124,6 +124,8 @@ import com.example.data.AppVersionRecord
 import com.example.data.DownloadState
 import com.example.data.InstalledPackageStatus
 import com.example.data.StoreApp
+import com.example.data.formatDisplayVersion
+import com.example.data.resolveEffectiveStoreVersion
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -493,9 +495,12 @@ fun AppDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val effectiveVerBadge = remember(app.versionName, app.versionCode, app.releaseNotes) {
+                                resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes)
+                            }
                             CompactTelemetryItem(
                                 icon = Icons.Default.NewReleases,
-                                value = "v${app.versionName}",
+                                value = formatDisplayVersion(effectiveVerBadge.versionName),
                                 contentDescription = "Version",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -575,11 +580,16 @@ fun AppDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
+                                    val effectiveVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
+                                        resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes)
+                                    }
+                                    val storeDisplayVer = formatDisplayVersion(effectiveVer.versionName)
+                                    val storeDisplayCode = if (effectiveVer.versionCode > 0L) " (${effectiveVer.versionCode})" else ""
                                     Text(
                                         text = if (installedStatus.updateAvailable) {
-                                            "Update Available: Installed v${installedStatus.installedVersionName} (${installedStatus.installedVersionCode}) → Store v${app.versionName} (${app.versionCode})"
+                                            "Update Available: Installed ${formatDisplayVersion(installedStatus.installedVersionName ?: "")} (${installedStatus.installedVersionCode}) → Store $storeDisplayVer$storeDisplayCode"
                                         } else {
-                                            "Up to Date: Installed v${installedStatus.installedVersionName} (code ${installedStatus.installedVersionCode})"
+                                            "Up to Date: Installed ${formatDisplayVersion(installedStatus.installedVersionName ?: "")} (${installedStatus.installedVersionCode})"
                                         },
                                         style = MaterialTheme.typography.labelMedium
                                     )
@@ -1907,8 +1917,11 @@ private fun WhatsNewCompactCard(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
+                    val effectiveWhatsNewVer = remember(versionName, releaseNotes) {
+                        resolveEffectiveStoreVersion(versionName, 0L, releaseNotes).versionName
+                    }
                     Text(
-                        text = "What's New in v$versionName",
+                        text = "What's New in ${formatDisplayVersion(effectiveWhatsNewVer)}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,

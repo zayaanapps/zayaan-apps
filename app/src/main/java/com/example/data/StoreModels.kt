@@ -397,3 +397,103 @@ sealed interface DownloadState {
             get() = message
     }
 }
+
+private val SEMANTIC_VERSION_PREFIX_REGEX = Regex("""^\d+(?:\.\d+)+""")
+
+data class ExtractedVersionInfo(
+    val versionName: String = "",
+    val versionCode: Long = 0L
+)
+
+fun isSemanticVersionString(version: String): Boolean {
+    val clean = version.trim().removePrefix("v").removePrefix("V")
+    return SEMANTIC_VERSION_PREFIX_REGEX.containsMatchIn(clean)
+}
+
+fun formatDisplayVersion(version: String): String {
+    val clean = version.trim()
+    if (clean.isBlank()) return "—"
+    val stripped = clean.removePrefix("v").removePrefix("V")
+    return if (isSemanticVersionString(stripped)) "v$stripped" else clean
+}
+
+fun compareSemanticVersions(a: String, b: String): Int {
+    val cleanA = a.trim().removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
+    val cleanB = b.trim().removePrefix("v").removePrefix("V").substringBefore("-").substringBefore("+")
+    if (!isSemanticVersionString(cleanA) || !isSemanticVersionString(cleanB)) return 0
+    val partsA = cleanA.split('.').mapNotNull { it.filter(Char::isDigit).toLongOrNull() }
+    val partsB = cleanB.split('.').mapNotNull { it.filter(Char::isDigit).toLongOrNull() }
+    val maxLen = maxOf(partsA.size, partsB.size)
+    for (i in 0 until maxLen) {
+        val pa = partsA.getOrElse(i) { 0L }
+        val pb = partsB.getOrElse(i) { 0L }
+        if (pa != pb) return pa.compareTo(pb)
+    }
+    return 0
+}
+
+fun extractVersionInfoFromText(vararg sources: String): ExtractedVersionInfo {
+    var foundName = ""
+    var foundCode = 0L
+    val versionLineRegex = Regex(
+        """(?i)\bversion\s*[:=\-]?\s*v?(\d+(?:\.\d+)+)(?:\s*\(\s*(?:build|code|ver)?\s*[:#]?\s*(\d+)\s*\))?"""
+    )
+    val buildRegex = Regex(
+        """(?i)(?:\(\s*(?:build|code|version\s*code)\s*[:#]?\s*(\d+)\s*\)|\bbuild\s*[:=#]\s*(\d+)|\bversion\s*code\s*[:=#]?\s*(\d+)|\bbuild\s+(\d+))"""
+    )
+    val anySemverRegex = Regex("""(?i)(?:^|[\s_\-/])v?(\d+\.\d+(?:\.\d+)*)(?:[\s_\-/)]|$)""")
+
+    for (src in sources) {
+        if (src.isBlank()) continue
+        if (foundName.isBlank()) {
+            val match = versionLineRegex.find(src)
+            if (match != null) {
+                foundName = match.groupValues[1].trim()
+                val inlineCode = match.groupValues.getOrNull(2)?.toLongOrNull() ?: 0L
+                if (inlineCode > 0L && foundCode == 0L) {
+                    foundCode = inlineCode
+                }
+            }
+        }
+        if (foundCode == 0L) {
+            val bMatch = buildRegex.find(src)
+            if (bMatch != null) {
+                foundCode = bMatch.groupValues.drop(1).firstNotNullOfOrNull { it.toLongOrNull() } ?: 0L
+            }
+        }
+        if (foundName.isBlank()) {
+            val sMatch = anySemverRegex.find(src)
+            if (sMatch != null) {
+                foundName = sMatch.groupValues[1].trim()
+            }
+        }
+        if (foundName.isNotBlank() && foundCode > 0L) break
+    }
+    return ExtractedVersionInfo(versionName = foundName, versionCode = foundCode)
+}
+
+fun resolveEffectiveStoreVersion(
+    versionName: String,
+    versionCode: Long,
+    releaseNotes: String = ""
+): ExtractedVersionInfo {
+    val cleanTag = versionName.trim().removePrefix("v").removePrefix("V")
+    if (isSemanticVersionString(cleanTag)) {
+        val textMeta = extractVersionInfoFromText(releaseNotes)
+        val effectiveCode = when {
+            versionCode > 0L -> versionCode
+            textMeta.versionCode > 0L -> textMeta.versionCode
+            else -> 0L
+        }
+        return ExtractedVersionInfo(versionName = cleanTag, versionCode = effectiveCode)
+    }
+    val textMeta = extractVersionInfoFromText(releaseNotes)
+    if (textMeta.versionName.isNotBlank() || textMeta.versionCode > 0L) {
+        return ExtractedVersionInfo(
+            versionName = textMeta.versionName.ifBlank { cleanTag },
+            versionCode = textMeta.versionCode
+        )
+    }
+    val safeCode = if (versionCode == 10000L || versionCode <= 0L) 0L else versionCode
+    return ExtractedVersionInfo(versionName = versionName.trim(), versionCode = safeCode)
+}
