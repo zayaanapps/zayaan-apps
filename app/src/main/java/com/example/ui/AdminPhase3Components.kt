@@ -100,13 +100,13 @@ fun DeveloperPortalAndSubmissionsDialog(
     }
     var versionName by remember { mutableStateOf("1.0.0.1") }
     var versionCodeText by remember { mutableStateOf("1") }
-    var apkFileSize by remember { mutableStateOf("12.0 MB") }
+    var apkFileSize by remember { mutableStateOf("") }
     var apkDownloadUrl by remember { mutableStateOf("") }
     var sha256Checksum by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var releaseNotes by remember { mutableStateOf("Initial Developer Portal submission.") }
+    var releaseNotes by remember { mutableStateOf("") }
     var supportEmail by remember { mutableStateOf(currentUserEmail ?: "zayaanapps@gmail.com") }
-    var privacyPolicyUrl by remember { mutableStateOf("https://zayaanapps.github.io/zayaan-apps/") }
+    var privacyPolicyUrl by remember { mutableStateOf("") }
     var showOptionalFields by remember { mutableStateOf(false) }
     var reviewNotesById by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
@@ -311,16 +311,14 @@ fun DeveloperPortalAndSubmissionsDialog(
                                     DeveloperSubmission(
                                         appId = slug,
                                         appName = appName.trim(),
-                                        packageName = packageName.ifBlank { "com.zayaanapps.${slug.replace("-", "")}" },
+                                        packageName = packageName.trim(),
                                         category = category,
-                                        developerName = developerName.ifBlank { "Community Developer" },
-                                        description = description.ifBlank { "Submitted via Zayaan Developer Portal." },
-                                        versionName = versionName.ifBlank { "1.0.0.1" },
+                                        developerName = developerName.trim(),
+                                        description = description.trim(),
+                                        versionName = versionName.trim(),
                                         versionCode = versionCodeText.toLongOrNull() ?: 1L,
-                                        apkDownloadUrl = apkDownloadUrl.ifBlank {
-                                            "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk"
-                                        },
-                                        apkFileSize = apkFileSize.ifBlank { "12.0 MB" },
+                                        apkDownloadUrl = apkDownloadUrl.trim(),
+                                        apkFileSize = apkFileSize.trim(),
                                         sha256Checksum = sha256Checksum,
                                         releaseNotes = releaseNotes,
                                         privacyPolicyUrl = privacyPolicyUrl,

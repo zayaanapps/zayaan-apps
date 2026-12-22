@@ -240,14 +240,9 @@ fun AuthenticatedStoreShell(
     val comparisonAppIds by viewModel.comparisonAppIds.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val storeSelfUpdateApp by viewModel.storeSelfUpdateApp.collectAsStateWithLifecycle()
+    val isCheckingStoreUpdate by viewModel.isCheckingStoreUpdate.collectAsStateWithLifecycle()
+    val storeUpdateCheckMessage by viewModel.storeUpdateCheckMessage.collectAsStateWithLifecycle()
     val pendingInstallPermission by viewModel.pendingInstallPermission.collectAsStateWithLifecycle()
-    val appContext = LocalContext.current
-    val prefs = remember(appContext) { appContext.getSharedPreferences("zayaan_store_local_cache", Context.MODE_PRIVATE) }
-    var selfUpdateDismissed by remember(storeSelfUpdateApp) {
-        val dismissedVer = prefs.getLong("dismissed_store_version_code", 0L)
-        val remoteVer = storeSelfUpdateApp?.versionCode ?: 0L
-        mutableStateOf(dismissedVer >= remoteVer)
-    }
 
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val systemInDarkTheme = isSystemInDarkTheme()
@@ -426,56 +421,6 @@ fun AuthenticatedStoreShell(
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Zayaan Apps Store Self-Update Prompt Banner
-                        val selfUpdate = storeSelfUpdateApp
-                        if (selfUpdate != null && !selfUpdateDismissed) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                                    .testTag("store_self_update_banner"),
-                                shape = MaterialTheme.shapes.medium
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Zayaan Apps Store Update Available (v${selfUpdate.versionName})",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = "Tap Update to download & install the latest store APK (build ${selfUpdate.versionCode}).",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    androidx.compose.material3.Button(
-                                        onClick = {
-                                            selectedAppIdForDetail = selfUpdate.appId.ifBlank { "zayaan-apps-store" }
-                                            viewModel.downloadLatestGitHubReleaseApk(selfUpdate, context)
-                                        },
-                                        modifier = Modifier.testTag("store_self_update_button")
-                                    ) {
-                                        Text("Update")
-                                    }
-                                    IconButton(onClick = {
-                                        prefs.edit().putLong("dismissed_store_version_code", selfUpdate.versionCode).apply()
-                                        selfUpdateDismissed = true
-                                    }) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Dismiss self-update prompt"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         // Dismissible Status Banner
                         if (bannerMessage != null) {
                             Surface(
@@ -652,7 +597,7 @@ fun AuthenticatedStoreShell(
                                                 }
                                             },
                                             onCancelDownload = { viewModel.cancelActiveDownload(it) },
-                                            onSeedDefaultCatalog = { viewModel.seedCatalogNow() }
+                                            onSeedDefaultCatalog = { viewModel.checkAllCatalogUpdates(silent = false) }
                                         )
                                     }
 
@@ -791,7 +736,7 @@ fun AuthenticatedStoreShell(
                                             onRevokeAdminRole = { uid ->
                                                 viewModel.revokeAdminRole(uid)
                                             },
-                                            onSeedOfficialCatalog = { viewModel.seedCatalogNow() }
+                                            onSeedOfficialCatalog = { viewModel.checkAllCatalogUpdates(silent = false) }
                                         )
                                         } else {
                                             LaunchedEffect(Unit) { currentTab = ZayaanTab.STORE }
@@ -812,6 +757,13 @@ fun AuthenticatedStoreShell(
                                             isAdminUser = isAdminUser,
                                             canInstallUnknownApps = canInstallUnknown,
                                             notificationsPermissionGranted = notificationsAllowed,
+                                            storeSelfUpdateApp = storeSelfUpdateApp,
+                                            isCheckingStoreUpdate = isCheckingStoreUpdate,
+                                            storeUpdateCheckMessage = storeUpdateCheckMessage,
+                                            onCheckStoreUpdate = { viewModel.checkStoreSelfUpdateManual() },
+                                            onInstallStoreUpdate = { app ->
+                                                viewModel.downloadLatestGitHubReleaseApk(app, context)
+                                            },
                                             onThemeModeChange = { viewModel.updateThemeMode(it) },
                                             onNotifyUpdatesChange = { viewModel.updateNotificationPreference(it) },
                                             onRequestNotificationPermission = {

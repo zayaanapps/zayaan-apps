@@ -152,11 +152,14 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
 
   // Phase 2 & Phase 3 synchronized state
   final Set<String> _wishlistIds = <String>{};
-  final Set<String> _favoriteIds = <String>{'zayaan-apps-store'};
+  final Set<String> _favoriteIds = <String>{};
   final List<String> _downloadHistoryIds = <String>[];
   final List<String> _recentlyViewedIds = <String>[];
-  final List<String> _searchHistory = <String>['AI Assistant', 'File Commander'];
+  final List<String> _searchHistory = <String>[];
   final List<String> _comparisonIds = <String>[];
+  StoreAppModel? _storeSelfUpdate;
+  bool _isCheckingStoreUpdate = false;
+  String? _storeUpdateCheckMessage;
   final Map<String, List<AppReviewModel>> _reviewsByApp =
       <String, List<AppReviewModel>>{};
   int _draftStars = 5;
@@ -276,68 +279,19 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
 
     _catalogSubscription = fs.observePublishedApps().listen(
       (cloudApps) {
-        if (!mounted || cloudApps.isEmpty) return;
+        if (!mounted) return;
         setState(() {
-          final storeMatches =
-              _catalog.where((a) => a.appId == 'zayaan-apps-store');
-          final currentStore = storeMatches.isEmpty ? null : storeMatches.first;
-          final merged = cloudApps.map((app) {
-            if (app.appId == 'zayaan-apps-store' &&
-                currentStore != null &&
-                currentStore.versionCode > app.versionCode) {
-              return StoreAppModel(
-                appId: app.appId,
-                appName: app.appName,
-                packageName: app.packageName,
-                category: app.category,
-                developerName: app.developerName,
-                shortDescription: app.shortDescription,
-                description: app.description,
-                iconUrl: app.iconUrl,
-                screenshots: app.screenshots,
-                versionName: currentStore.versionName,
-                versionCode: currentStore.versionCode,
-                apkDownloadUrl: currentStore.apkDownloadUrl,
-                apkFileSize: currentStore.apkFileSize,
-                releaseNotes: currentStore.releaseNotes.isNotEmpty
-                    ? currentStore.releaseNotes
-                    : app.releaseNotes,
-                featured: app.featured,
-                editorsChoice: app.editorsChoice,
-                essential: app.essential,
-                published: app.published,
-                downloadCount: app.downloadCount,
-                ratingSum: app.ratingSum,
-                reviewCount: app.reviewCount,
-                minAndroidSdk: app.minAndroidSdk,
-                targetAndroidSdk: app.targetAndroidSdk,
-                architecture: app.architecture,
-                permissionsList: app.permissionsList,
-                privacyPolicyUrl: app.privacyPolicyUrl,
-                websiteUrl: app.websiteUrl,
-                supportEmail: app.supportEmail,
-                githubRepoUrl: app.githubRepoUrl,
-                sha256Checksum: currentStore.sha256Checksum.isNotEmpty
-                    ? currentStore.sha256Checksum
-                    : app.sha256Checksum,
-                promoVideoUrl: app.promoVideoUrl,
-                offlineCapable: app.offlineCapable,
-                pageViews: app.pageViews,
-                authorUid: app.authorUid,
-                createdAt: app.createdAt,
-                updatedAt: app.updatedAt,
-              );
-            }
-            return app;
-          }).toList();
+          final realApps = cloudApps.where((app) => !_isStoreAppModel(app)).toList();
           _catalog
             ..clear()
-            ..addAll(merged);
+            ..addAll(realApps);
           if (_selectedApp != null) {
             final selectedMatches =
                 _catalog.where((a) => a.appId == _selectedApp!.appId);
             if (selectedMatches.isNotEmpty) {
               _selectedApp = selectedMatches.first;
+            } else {
+              _selectedApp = null;
             }
           }
         });
@@ -547,21 +501,42 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     super.dispose();
   }
 
-  Future<void> _syncLatestGitHubRelease() async {
+  Future<void> _syncLatestGitHubRelease({bool manual = false}) async {
+    if (_isCheckingStoreUpdate) return;
+    if (manual && mounted) {
+      setState(() {
+        _isCheckingStoreUpdate = true;
+        _storeUpdateCheckMessage = 'Checking for updates...';
+      });
+    }
     try {
       final response = await http.get(
         Uri.parse('https://api.github.com/repos/zayaanapps/zayaan-apps/releases/latest'),
         headers: const {'Accept': 'application/vnd.github+json'},
       );
-      if (response.statusCode != 200) return;
+      if (response.statusCode != 200) {
+        if (manual && mounted) {
+          setState(() {
+            _storeUpdateCheckMessage = 'Could not check updates right now.';
+          });
+        }
+        return;
+      }
       final jsonMap = jsonDecode(response.body) as Map<String, dynamic>;
       final rawTag = (jsonMap['tag_name'] as String?) ?? '';
       final versionName = rawTag.replaceFirst(RegExp(r'^v'), '').trim();
-      if (versionName.isEmpty) return;
+      if (versionName.isEmpty) {
+        if (manual && mounted) {
+          setState(() {
+            _storeUpdateCheckMessage = 'No release tag found.';
+          });
+        }
+        return;
+      }
 
       final assets = (jsonMap['assets'] as List<dynamic>?) ?? const [];
       String apkUrl = '';
-      String sizeFormatted = '16.8 MB';
+      String sizeFormatted = '';
       for (final item in assets) {
         if (item is Map<String, dynamic>) {
           final name = (item['name'] as String?) ?? '';
@@ -588,361 +563,45 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
 
       if (!mounted) return;
       setState(() {
-        final idx = _catalog.indexWhere((a) => a.appId == 'zayaan-apps-store');
-        if (idx >= 0) {
-          final existing = _catalog[idx];
-          _catalog[idx] = StoreAppModel(
-            appId: existing.appId,
-            appName: existing.appName,
-            packageName: existing.packageName,
-            category: existing.category,
-            developerName: existing.developerName,
-            shortDescription: existing.shortDescription,
-            description: existing.description,
-            iconUrl: existing.iconUrl,
-            screenshots: existing.screenshots,
-            versionName: versionName,
-            versionCode: parsedCode > 0 ? parsedCode : existing.versionCode,
-            apkDownloadUrl: apkUrl.isNotEmpty ? apkUrl : existing.apkDownloadUrl,
-            apkFileSize: sizeFormatted,
-            releaseNotes: notes.isNotEmpty ? notes : existing.releaseNotes,
-            featured: existing.featured,
-            editorsChoice: existing.editorsChoice,
-            essential: existing.essential,
-            published: existing.published,
-            downloadCount: existing.downloadCount,
-            ratingSum: existing.ratingSum,
-            reviewCount: existing.reviewCount,
-            sha256Checksum: parsedSha256.isNotEmpty
-                ? parsedSha256
-                : existing.sha256Checksum,
-            minAndroidSdk: existing.minAndroidSdk,
-            targetAndroidSdk: existing.targetAndroidSdk,
-            architecture: existing.architecture,
-            permissionsList: existing.permissionsList,
-            offlineCapable: existing.offlineCapable,
-            pageViews: existing.pageViews,
-            authorUid: existing.authorUid,
-          );
-          if (_selectedApp?.appId == 'zayaan-apps-store') {
-            _selectedApp = _catalog[idx];
-          }
-        }
+        _storeSelfUpdate = StoreAppModel(
+          appId: 'zayaan-apps-store',
+          appName: 'Zayaan Apps Store',
+          packageName: 'com.zayaanapps.store',
+          category: 'Tools',
+          developerName: 'Zayaan Apps',
+          shortDescription: 'Official Zayaan Apps Store client.',
+          description: 'Official Zayaan Apps Store client.',
+          iconUrl: '',
+          screenshots: const <String>[],
+          versionName: versionName,
+          versionCode: parsedCode > 0 ? parsedCode : 1,
+          apkDownloadUrl: apkUrl,
+          apkFileSize: sizeFormatted,
+          releaseNotes: notes,
+          featured: false,
+          published: false,
+          downloadCount: 0,
+          sha256Checksum: parsedSha256,
+          githubRepoUrl: 'https://github.com/zayaanapps/zayaan-apps',
+          authorUid: 'admin',
+        );
+        _storeUpdateCheckMessage = 'Latest store release: v$versionName';
       });
     } catch (_) {
-      // Keep bundled fallback catalog cleanly when offline.
+      if (manual && mounted) {
+        setState(() {
+          _storeUpdateCheckMessage = 'Unable to check right now. Check connection.';
+        });
+      }
+    } finally {
+      if (manual && mounted) {
+        setState(() => _isCheckingStoreUpdate = false);
+      }
     }
   }
 
-  // Complete 8-app Official Zayaan Apps Catalog (100% identical to AI Studio Android Preview)
-  late final List<StoreAppModel> _catalog = [
-    const StoreAppModel(
-      appId: 'zayaan-apps-store',
-      appName: 'Zayaan Apps Store',
-      packageName: 'com.zayaanapps.store',
-      category: 'Tools',
-      developerName: 'Zayaan Apps Official',
-      shortDescription:
-          'Official Zayaan Apps Android marketplace & GitHub Releases distribution client.',
-      description:
-          'The official Zayaan Apps Android App Store & Web Distribution client. Discover, download, verify, and update official Zayaan Android applications directly from GitHub Releases with real-time version tracking.',
-      iconUrl:
-          'https://raw.githubusercontent.com/zayaanapps/zayaan-apps/main/app/src/main/res/drawable/img_launcher_icon_1795021165006.jpg',
-      screenshots: [
-        'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80',
-        'https://images.unsplash.com/photo-1551650975-87deedd944c3?w=800&q=80',
-        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&q=80',
-      ],
-      versionName: '1.0.0.1',
-      versionCode: 1,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '14.2 MB',
-      releaseNotes:
-          "### Latest Updates, Fixes & Changes (v1.0.0.1)\n• Automatically deletes downloaded APK packages right after installation completes\n• Guided device permission prompts for Install Unknown Apps and Notifications\n• Moved Package ID, version, compatibility & release specs into About This Application\n• Polished compact bordered Home & App Details UI with System/Light/Dark theme support",
-      featured: true,
-      editorsChoice: true,
-      essential: true,
-      published: true,
-      downloadCount: 128,
-      ratingSum: 60,
-      reviewCount: 12,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a, x86_64',
-      permissionsList: [
-        'INTERNET',
-        'REQUEST_INSTALL_PACKAGES',
-        'POST_NOTIFICATIONS',
-        'QUERY_ALL_PACKAGES',
-      ],
-      offlineCapable: false,
-      pageViews: 410,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-ai-studio',
-      appName: 'Zayaan AI Assistant',
-      packageName: 'com.zayaanapps.aistudio',
-      category: 'AI Apps',
-      developerName: 'Zayaan AI Lab',
-      shortDescription:
-          'Multimodal AI coding assistant, prompt library & voice reasoning companion.',
-      description:
-          'Next-generation multimodal AI assistant built for Android. Includes code synthesis, markdown export, offline prompt library, and instant voice-to-text reasoning workflows.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800&q=80',
-        'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=800&q=80',
-      ],
-      versionName: '2.4.0.1',
-      versionCode: 24,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '18.6 MB',
-      releaseNotes:
-          'v2.4.0.1:\n• Faster streaming responses\n• Added code syntax highlighting for Kotlin, Dart, and Python\n• Offline prompt templates',
-      featured: true,
-      editorsChoice: true,
-      essential: true,
-      published: true,
-      downloadCount: 342,
-      ratingSum: 88,
-      reviewCount: 18,
-      minAndroidSdk: 26,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a',
-      permissionsList: ['INTERNET', 'RECORD_AUDIO'],
-      offlineCapable: true,
-      pageViews: 820,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-file-commander',
-      appName: 'Zayaan File Commander',
-      packageName: 'com.zayaanapps.filecommander',
-      category: 'Utilities',
-      developerName: 'Zayaan Systems',
-      shortDescription:
-          'Dual-pane Android file explorer, SHA-256 APK verifier & archive manager.',
-      description:
-          'High-speed Android file manager, APK inspector, and archive extractor with Material 3 expressive design, storage heatmap analytics, and zero ads.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1618401471353-b98afee0b2eb?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=800&q=80',
-        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&q=80',
-      ],
-      versionName: '1.8.2.1',
-      versionCode: 18,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '9.4 MB',
-      releaseNotes:
-          'v1.8.2.1:\n• Added SHA-256 APK checksum verification tool\n• Dual-pane tablet and foldable layout support',
-      featured: true,
-      editorsChoice: false,
-      essential: true,
-      published: true,
-      downloadCount: 215,
-      ratingSum: 48,
-      reviewCount: 10,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a',
-      permissionsList: ['INTERNET'],
-      offlineCapable: true,
-      pageViews: 530,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-cyber-runner',
-      appName: 'Cyber Grid Runner 3D',
-      packageName: 'com.zayaanapps.cyberrunner',
-      category: 'Games',
-      developerName: 'Zayaan Interactive',
-      shortDescription:
-          '120Hz synthwave arcade runner with gamepad support & offline procedural worlds.',
-      description:
-          'Fast-paced neon synthwave arcade runner featuring 120Hz display support, controller compatibility, and procedural obstacle courses.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&q=80',
-        'https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800&q=80',
-      ],
-      versionName: '3.1.0.1',
-      versionCode: 31,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '45.0 MB',
-      releaseNotes:
-          'v3.1.0.1:\n• New Cyber Horizon endless stage\n• Full Bluetooth gamepad support',
-      featured: false,
-      editorsChoice: true,
-      essential: false,
-      published: true,
-      downloadCount: 519,
-      ratingSum: 116,
-      reviewCount: 24,
-      minAndroidSdk: 26,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a',
-      permissionsList: ['INTERNET', 'VIBRATE'],
-      offlineCapable: true,
-      pageViews: 1120,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-focus-flow',
-      appName: 'Zayaan Focus & Pomodoro',
-      packageName: 'com.zayaanapps.focusflow',
-      category: 'Productivity',
-      developerName: 'Zayaan Apps Official',
-      shortDescription:
-          'Minimalist deep-work timer, Kanban task matrix & ambient soundscapes.',
-      description:
-          'Minimalist deep-work timer, task matrix, and daily productivity analytics with ambient soundscapes and cloud sync.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1484480974693-6ca0a78fb36b?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1484480974693-6ca0a78fb36b?w=800&q=80',
-      ],
-      versionName: '1.5.0.1',
-      versionCode: 15,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '11.1 MB',
-      releaseNotes:
-          'v1.5.0.1:\n• Added weekly streak heatmaps and Kanban task boards',
-      featured: false,
-      editorsChoice: false,
-      essential: true,
-      published: true,
-      downloadCount: 176,
-      ratingSum: 39,
-      reviewCount: 8,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a',
-      permissionsList: ['INTERNET', 'POST_NOTIFICATIONS', 'VIBRATE'],
-      offlineCapable: true,
-      pageViews: 390,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-code-academy',
-      appName: 'Zayaan Code Academy',
-      packageName: 'com.zayaanapps.codeacademy',
-      category: 'Education',
-      developerName: 'Zayaan Education',
-      shortDescription:
-          'Interactive Kotlin, Jetpack Compose, Flutter & GitHub Actions labs.',
-      description:
-          'Interactive lessons, quizzes, and sandbox labs for learning Kotlin, Jetpack Compose, Flutter, and GitHub Actions automation on the go.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&q=80',
-      ],
-      versionName: '1.2.0.1',
-      versionCode: 12,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '16.8 MB',
-      releaseNotes: 'v1.2.0.1:\n• New Jetpack Compose & CI/CD tracks added',
-      featured: false,
-      editorsChoice: true,
-      essential: false,
-      published: true,
-      downloadCount: 143,
-      ratingSum: 34,
-      reviewCount: 7,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a',
-      permissionsList: ['INTERNET'],
-      offlineCapable: true,
-      pageViews: 310,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-invoice-pro',
-      appName: 'Zayaan Invoice & Ledger',
-      packageName: 'com.zayaanapps.invoicepro',
-      category: 'Business',
-      developerName: 'Zayaan Systems',
-      shortDescription:
-          'Offline-first PDF invoice generator, expense ledger & multi-currency billing.',
-      description:
-          'Professional invoice creator, client billing tracker, and PDF receipt generator designed for freelancers and small businesses with offline-first accuracy.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=800&q=80',
-        'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80',
-      ],
-      versionName: '1.1.0.1',
-      versionCode: 11,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '10.5 MB',
-      releaseNotes:
-          'v1.1.0.1:\n• Instant PDF export & customizable tax templates',
-      featured: false,
-      editorsChoice: false,
-      essential: true,
-      published: true,
-      downloadCount: 94,
-      ratingSum: 24,
-      reviewCount: 5,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a',
-      permissionsList: ['INTERNET'],
-      offlineCapable: true,
-      pageViews: 215,
-      authorUid: 'admin',
-    ),
-    const StoreAppModel(
-      appId: 'zayaan-connect-hub',
-      appName: 'Zayaan Connect Hub',
-      packageName: 'com.zayaanapps.connecthub',
-      category: 'Social & Communication',
-      developerName: 'Zayaan Apps Official',
-      shortDescription:
-          'Developer community channels, release announcements & markdown discussions.',
-      description:
-          'Community hub for Zayaan Apps users and Android developers. Share release feedback, join beta testing channels, and discuss open-source Android tools.',
-      iconUrl:
-          'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=256&q=80',
-      screenshots: [
-        'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=800&q=80',
-      ],
-      versionName: '1.0.4.1',
-      versionCode: 5,
-      apkDownloadUrl:
-          'https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk',
-      apkFileSize: '12.8 MB',
-      releaseNotes:
-          'v1.0.4.1:\n• Added direct GitHub release discussion threads',
-      featured: false,
-      editorsChoice: false,
-      essential: false,
-      published: true,
-      downloadCount: 87,
-      ratingSum: 19,
-      reviewCount: 4,
-      minAndroidSdk: 24,
-      targetAndroidSdk: 35,
-      architecture: 'arm64-v8a, armeabi-v7a',
-      permissionsList: ['INTERNET', 'POST_NOTIFICATIONS'],
-      offlineCapable: false,
-      pageViews: 195,
-      authorUid: 'admin',
-    ),
-  ];
+  // Only real apps published to Firestore appear in the catalog.
+  final List<StoreAppModel> _catalog = <StoreAppModel>[];
 
   void _openAppDetail(StoreAppModel app) {
     _reviewsSubscription?.cancel();
@@ -1818,102 +1477,19 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                   ],
                 ),
               ),
-              const SizedBox(height: 7),
-              Wrap(
+              if (_storeSelfUpdate != null && _storeSelfUpdate!.apkDownloadUrl.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Store updates are managed in Settings.',
+                  style: TextStyle(fontSize: 10.5, color: heroSubtitleColor),
+                ),
+              ],
+              const SizedBox(height: 2),
+              const Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Builder(
-                    builder: (context) {
-                      final storeApp = _catalog.first;
-                      final storeInstalledInfo = _installedInfoFor(storeApp);
-                      final storeInstalledLatest =
-                          _isSignedIn && _isInstalledLatestOnDevice(storeApp);
-                      final storeNeedsUpdate =
-                          _isSignedIn && _isUpdateAvailableFor(storeApp);
-                      if (storeInstalledLatest) {
-                        final ver = storeInstalledInfo?.installedVersionName
-                                    .isNotEmpty ==
-                                true
-                            ? storeInstalledInfo!.installedVersionName
-                            : storeApp.versionName;
-                        return OutlinedButton.icon(
-                          onPressed: () => _openAppDetail(storeApp),
-                          style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            textStyle: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w700),
-                            foregroundColor: isDark
-                                ? const Color(0xFF6EDBA9)
-                                : cs.primary,
-                            backgroundColor: isDark
-                                ? const Color(0xFF6EDBA9)
-                                    .withValues(alpha: 0.14)
-                                : cs.primary.withValues(alpha: 0.10),
-                            side: BorderSide(
-                              color: isDark
-                                  ? const Color(0xFF6EDBA9)
-                                      .withValues(alpha: 0.55)
-                                  : cs.primary.withValues(alpha: 0.38),
-                            ),
-                          ),
-                          icon: const Icon(Icons.check_circle, size: 15),
-                          label: Text(
-                              'Already Installed on Android (v$ver)'),
-                        );
-                      }
-                      if (storeNeedsUpdate) {
-                        return FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
-                            textStyle: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                          onPressed: () =>
-                              _handleDownload(storeApp, isRemoteUpdate: true),
-                          icon: const Icon(Icons.system_update, size: 15),
-                          label: Text(
-                              'Update Store on Android (v${storeApp.versionName})'),
-                        );
-                      }
-                      return FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          textStyle: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                        onPressed: () => _handleDownload(storeApp),
-                        icon: const Icon(Icons.download, size: 15),
-                        label: const Text('Download Store APK'),
-                      );
-                    },
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => _openAppDetail(_catalog.first),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      textStyle: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w600),
-                      foregroundColor: isDark ? Colors.white : cs.primary,
-                      side: BorderSide(
-                        color: isDark
-                            ? const Color(0xFF6EDBA9).withValues(alpha: 0.55)
-                            : cs.primary.withValues(alpha: 0.38),
-                      ),
-                    ),
-                    icon: const Icon(Icons.verified_user_outlined, size: 15),
-                    label: const Text('Inspect Release'),
-                  ),
-                ],
+                children: <Widget>[],
               ),
             ],
           ),
@@ -3042,11 +2618,13 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                       icon: const Icon(Icons.login, size: 15),
                       label: const Text('Sign in with Google'),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: () => _handleDownload(_catalog.first),
-                      icon: const Icon(Icons.download, size: 15),
-                      label: const Text('Download Store APK'),
-                    ),
+                    if (_storeSelfUpdate != null &&
+                        _storeSelfUpdate!.apkDownloadUrl.isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: () => _handleDownload(_storeSelfUpdate!),
+                        icon: const Icon(Icons.download, size: 15),
+                        label: const Text('Download Store APK'),
+                      ),
                   ],
                 ),
               ],
@@ -3784,7 +3362,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final codeCtrl = TextEditingController(
         text: (existingApp?.versionCode ?? 1).toString());
     final sizeCtrl =
-        TextEditingController(text: existingApp?.apkFileSize ?? '12.0 MB');
+        TextEditingController(text: existingApp?.apkFileSize ?? '');
     final apkUrlCtrl =
         TextEditingController(text: existingApp?.apkDownloadUrl ?? '');
     final descCtrl =
@@ -3792,7 +3370,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final notesCtrl =
         TextEditingController(text: existingApp?.releaseNotes ?? '');
     final devCtrl = TextEditingController(
-        text: existingApp?.developerName ?? 'Zayaan Apps Studio');
+        text: existingApp?.developerName ?? '');
     final iconCtrl = TextEditingController(text: existingApp?.iconUrl ?? '');
     final shotsCtrl = TextEditingController(
         text: existingApp?.screenshots.join(', ') ?? '');
@@ -3803,11 +3381,9 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final emailCtrl = TextEditingController(
         text: existingApp?.supportEmail ?? 'zayaanapps@gmail.com');
     final repoCtrl = TextEditingController(
-        text: existingApp?.githubRepoUrl ??
-            'https://github.com/zayaanapps/zayaan-apps');
+        text: existingApp?.githubRepoUrl ?? '');
     final policyCtrl = TextEditingController(
-        text: existingApp?.privacyPolicyUrl ??
-            'https://zayaanapps.github.io/zayaan-apps/');
+        text: existingApp?.privacyPolicyUrl ?? '');
 
     String selectedCategory = kStoreCategories
             .contains(existingApp?.category ?? 'Tools')
@@ -4306,9 +3882,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                             versionName: cleanVer,
                             versionCode: parsedCode > 0 ? parsedCode : 1,
                             apkDownloadUrl: cleanUrl,
-                            apkFileSize: sizeCtrl.text.trim().isNotEmpty
-                                ? sizeCtrl.text.trim()
-                                : '12.0 MB',
+                            apkFileSize: sizeCtrl.text.trim(),
                             releaseNotes: notesCtrl.text.trim().isNotEmpty
                                 ? notesCtrl.text.trim()
                                 : (isNew
@@ -4325,12 +3899,8 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                             supportEmail: emailCtrl.text.trim().isNotEmpty
                                 ? emailCtrl.text.trim()
                                 : 'zayaanapps@gmail.com',
-                            githubRepoUrl: repoCtrl.text.trim().isNotEmpty
-                                ? repoCtrl.text.trim()
-                                : 'https://github.com/zayaanapps/zayaan-apps',
-                            privacyPolicyUrl: policyCtrl.text.trim().isNotEmpty
-                                ? policyCtrl.text.trim()
-                                : 'https://zayaanapps.github.io/zayaan-apps/',
+                            githubRepoUrl: repoCtrl.text.trim(),
+                            privacyPolicyUrl: policyCtrl.text.trim(),
                             offlineCapable: offlineCapable,
                             pageViews: existingApp?.pageViews ?? 0,
                             authorUid: existingApp?.authorUid.isNotEmpty == true
@@ -4542,74 +4112,46 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  Builder(
-                    builder: (context) {
-                      final storeApp = _catalog.first;
-                      final storeInstalledLatest =
-                          _isSignedIn && _isInstalledLatestOnDevice(storeApp);
-                      final storeNeedsUpdate =
-                          _isSignedIn && _isUpdateAvailableFor(storeApp);
-                      final storeInfo = _installedInfoFor(storeApp);
-                      if (storeInstalledLatest) {
-                        final ver =
-                            storeInfo?.installedVersionName.isNotEmpty == true
-                                ? storeInfo!.installedVersionName
-                                : storeApp.versionName;
+                  if (_storeSelfUpdate != null)
+                    Builder(
+                      builder: (context) {
+                        final storeApp = _storeSelfUpdate!;
+                        final storeNeedsUpdate =
+                            _isSignedIn && _isUpdateAvailableFor(storeApp);
                         return SizedBox(
-                          height: 32,
-                          child: OutlinedButton.icon(
-                            onPressed: () => _openAppDetail(storeApp),
-                            style: OutlinedButton.styleFrom(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              foregroundColor: cs.primary,
-                              backgroundColor:
-                                  cs.primary.withValues(alpha: 0.08),
-                              side: BorderSide(
-                                  color: cs.primary.withValues(alpha: 0.35)),
+                          height: 36,
+                          child: FilledButton.icon(
+                            onPressed: storeApp.apkDownloadUrl.isNotEmpty
+                                ? () => _handleDownload(storeApp,
+                                    isRemoteUpdate: storeNeedsUpdate)
+                                : () => _syncLatestGitHubRelease(manual: true),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
                               shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(9)),
                             ),
-                            icon: const Icon(Icons.check_circle, size: 14),
+                            icon: Icon(
+                              storeNeedsUpdate
+                                  ? Icons.system_update
+                                  : Icons.download,
+                              size: 14,
+                            ),
                             label: Text(
-                              'Store Installed on Android (v$ver)',
-                              style: const TextStyle(
-                                  fontSize: 11.5, fontWeight: FontWeight.w600),
+                              storeNeedsUpdate
+                                  ? 'Update Store (v${storeApp.versionName})'
+                                  : 'Download Store v${storeApp.versionName}',
+                              style: const TextStyle(fontSize: 11.5),
                             ),
                           ),
                         );
-                      }
-                      return SizedBox(
-                        height: 32,
-                        child: FilledButton.icon(
-                          onPressed: () => _handleDownload(storeApp,
-                              isRemoteUpdate: storeNeedsUpdate),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(9)),
-                          ),
-                          icon: Icon(
-                            storeNeedsUpdate
-                                ? Icons.system_update
-                                : Icons.rocket_launch,
-                            size: 14,
-                          ),
-                          label: Text(
-                            storeNeedsUpdate
-                                ? 'Update Store on Android'
-                                : 'Latest Release APK',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                      },
+                    ),
                   SizedBox(
-                    height: 32,
+                    height: 36,
                     child: OutlinedButton.icon(
-                      onPressed: () => _launchExternalUrl(
-                          'https://github.com/zayaanapps/zayaan-apps/releases/latest'),
+                      onPressed: _isCheckingStoreUpdate
+                          ? null
+                          : () => _syncLatestGitHubRelease(manual: true),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         side: BorderSide(
@@ -4617,11 +4159,26 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(9)),
                       ),
-                      icon: const Icon(Icons.code, size: 14),
-                      label: const Text('GitHub Releases',
-                          style: TextStyle(fontSize: 11.5)),
+                      icon: const Icon(Icons.refresh, size: 14),
+                      label: Text(
+                        _isCheckingStoreUpdate
+                            ? 'Checking...'
+                            : 'Check Update',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                     ),
                   ),
+                  if (_storeUpdateCheckMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        _storeUpdateCheckMessage!,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   SizedBox(
                     height: 32,
                     child: OutlinedButton.icon(

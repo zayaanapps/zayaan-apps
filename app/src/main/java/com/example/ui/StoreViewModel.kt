@@ -136,13 +136,21 @@ class StoreViewModel(
     private val _storeSelfUpdateApp = MutableStateFlow<StoreApp?>(null)
     val storeSelfUpdateApp: StateFlow<StoreApp?> = _storeSelfUpdateApp.asStateFlow()
 
+    private val _isCheckingStoreUpdate = MutableStateFlow(false)
+    val isCheckingStoreUpdate: StateFlow<Boolean> = _isCheckingStoreUpdate.asStateFlow()
+
+    private val _storeUpdateCheckMessage = MutableStateFlow<String?>(null)
+    val storeUpdateCheckMessage: StateFlow<String?> = _storeUpdateCheckMessage.asStateFlow()
+
     private val _pendingInstallPermission = MutableStateFlow<PendingApkInstallPermission?>(null)
     val pendingInstallPermission: StateFlow<PendingApkInstallPermission?> = _pendingInstallPermission.asStateFlow()
 
     private val _awaitingUnknownAppsGrant = MutableStateFlow<PendingApkInstallPermission?>(null)
 
     private var latestGitHubStoreRelease: StoreApp? = null
-    private var hasAutoSeededEmptyStore = false
+    private var hasPurgedLegacyDemos = false
+    private var lastCatalogUpdateCheckMs = 0L
+    private var isCheckingCatalogUpdates = false
     private var notifiedUpdatePackages = mutableSetOf<String>()
     private var notifiedAnnouncementIds = mutableSetOf<String>()
     private var lastSyncedInstalledMap: Map<String, String> = emptyMap()
@@ -160,6 +168,12 @@ class StoreViewModel(
         checkGitHubSelfUpdate()
         cleanupInstalledPackagesAndRefresh(silent = true)
     }
+
+    private fun filterOutStoreSelfApp(apps: List<StoreApp>): List<StoreApp> =
+        apps.filterNot {
+            it.packageName.equals("com.zayaanapps.store", ignoreCase = true) ||
+                it.appId.equals("zayaan-apps-store", ignoreCase = true)
+        }
 
     private fun enrichCatalogWithLiveStoreRelease(apps: List<StoreApp>): List<StoreApp> {
         val remote = latestGitHubStoreRelease
@@ -233,15 +247,11 @@ class StoreViewModel(
     private fun loadGuestPreviewStore() {
         val localReviews = packageController.loadLocalReviewsBackup()
         _allReviewsState.value = localReviews
-        val starterApps = applyLocalReviewAggregates(
-            enrichCatalogWithLiveStoreRelease(StoreRepository.officialStarterApps()),
-            localReviews
-        )
-        _publishedAppsState.value = UiState.Success(starterApps)
-        _adminAppsState.value = UiState.Success(starterApps)
+        _publishedAppsState.value = UiState.Success(emptyList())
+        _adminAppsState.value = UiState.Success(emptyList())
         _categoriesState.value = UiState.Success(StoreRepository.officialDefaultCategories())
         _userPreferencesState.value = UserPreference(userId = currentUserId, darkMode = true, notifyUpdates = true)
-        refreshInstalledPackages(starterApps)
+        refreshInstalledPackages(emptyList())
     }
 
     private fun syncPendingLocalReviewsToCloud(catalogApps: List<StoreApp>) {
@@ -286,14 +296,12 @@ class StoreViewModel(
                 }
                 .collect { result ->
                     result.onSuccess { apps ->
-                        val enriched = enrichCatalogWithLiveStoreRelease(apps)
-                        _publishedAppsState.value = UiState.Success(enriched)
-                        refreshInstalledPackages(enriched)
-                        if (apps.isEmpty() && !hasAutoSeededEmptyStore) {
-                            hasAutoSeededEmptyStore = true
-                            seedInitialCatalogIfEmpty()
-                        } else if (apps.isNotEmpty()) {
-                            syncPendingLocalReviewsToCloud(enriched)
+                        val cleaned = filterOutStoreSelfApp(apps)
+                        _publishedAppsState.value = UiState.Success(cleaned)
+                        refreshInstalledPackages(cleaned)
+                        if (cleaned.isNotEmpty()) {
+                            syncPendingLocalReviewsToCloud(cleaned)
+                            maybeAutoCheckCatalogUpdates(cleaned)
                         }
                     }.onFailure { e ->
                         _publishedAppsState.value = UiState.Error(e.localizedMessage ?: "Failed to load catalog")
@@ -483,6 +491,12 @@ class StoreViewModel(
     private fun startObservingAdminCatalog() {
         if (isObservingAdminCatalog) return
         isObservingAdminCatalog = true
+        if (!hasPurgedLegacyDemos) {
+            hasPurgedLegacyDemos = true
+            viewModelScope.launch {
+                repository.purgeLegacyDemoApps()
+            }
+        }
         viewModelScope.launch {
             repository.observeAllAppsForAdmin()
                 .catch { e ->
@@ -490,7 +504,7 @@ class StoreViewModel(
                 }
                 .collect { result ->
                     result.onSuccess { apps ->
-                        _adminAppsState.value = UiState.Success(enrichCatalogWithLiveStoreRelease(apps))
+                        _adminAppsState.value = UiState.Success(filterOutStoreSelfApp(apps))
                     }.onFailure { e ->
                         _adminAppsState.value = UiState.Error(e.localizedMessage ?: "Admin access restricted")
                     }
@@ -510,27 +524,35 @@ class StoreViewModel(
             val rawApp = publishedList.firstOrNull {
                 it.appId == cmd.appId || it.docId == cmd.appId ||
                     (cmd.packageName.isNotBlank() && it.packageName.equals(cmd.packageName, ignoreCase = true))
-            } ?: StoreRepository.officialStarterApps().firstOrNull {
-                it.appId == cmd.appId || (cmd.packageName.isNotBlank() && it.packageName.equals(cmd.packageName, ignoreCase = true))
-            } ?: StoreApp(
-                docId = cmd.appId,
-                appId = cmd.appId,
-                appName = cmd.appName,
-                packageName = cmd.packageName,
-                versionCode = maxOf(1L, cmd.requestedVersionCode),
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps"
-            )
+            } ?: if (cmd.packageName.equals("com.zayaanapps.store", ignoreCase = true) || cmd.appId == "zayaan-apps-store") {
+                _storeSelfUpdateApp.value ?: latestGitHubStoreRelease
+            } else {
+                null
+            }
+            if (rawApp == null) {
+                repository.updateDeviceCommandStatus(
+                    userId = currentUserId,
+                    commandId = cmd.commandId,
+                    status = "FAILED",
+                    message = "App '${cmd.appName}' is not found in the published catalog."
+                )
+                return
+            }
 
             val repoCandidate = rawApp.githubRepoUrl.ifBlank {
                 if (rawApp.apkDownloadUrl.contains("github.com/", ignoreCase = true)) {
                     rawApp.apkDownloadUrl
                 } else {
-                    "https://github.com/zayaanapps/zayaan-apps"
+                    ""
                 }
             }
-            val resolved = packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
-                ?: packageController.resolveLatestGitHubReleaseAsset(rawApp.apkDownloadUrl)
+            val resolved = if (repoCandidate.isNotBlank()) {
+                packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
+            } else {
+                null
+            } ?: rawApp.apkDownloadUrl
+                .takeIf { it.contains("github.com/", ignoreCase = true) }
+                ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
             val targetApp = if (resolved != null) {
                 rawApp.copy(
                     versionName = resolved.tagName.ifBlank { rawApp.versionName },
@@ -603,18 +625,87 @@ class StoreViewModel(
         }
     }
 
-    private fun seedInitialCatalogIfEmpty() {
+    private fun maybeAutoCheckCatalogUpdates(apps: List<StoreApp>) {
+        val now = System.currentTimeMillis()
+        if (apps.isEmpty() || isCheckingCatalogUpdates || (now - lastCatalogUpdateCheckMs) < 15 * 60 * 1000L) {
+            return
+        }
+        checkAllCatalogUpdates(silent = true)
+    }
+
+    fun checkAllCatalogUpdates(silent: Boolean = false) {
+        val currentApps = (_publishedAppsState.value as? UiState.Success)?.data ?: emptyList()
+        val trackableApps = currentApps.filter {
+            it.githubRepoUrl.contains("github.com/", ignoreCase = true) ||
+                it.apkDownloadUrl.contains("github.com/", ignoreCase = true)
+        }
+        if (trackableApps.isEmpty()) {
+            if (!silent) {
+                _statusBannerMessage.value = "No GitHub-linked apps published yet to check for updates."
+            }
+            return
+        }
+        if (isCheckingCatalogUpdates) return
+        isCheckingCatalogUpdates = true
+        lastCatalogUpdateCheckMs = System.currentTimeMillis()
+        if (!silent) {
+            _statusBannerMessage.value = "Checking ${trackableApps.size} app(s) for GitHub release updates..."
+        }
         viewModelScope.launch {
-            repository.seedOfficialZayaanCatalog(currentUserId)
-                .onSuccess { count ->
-                    if (count > 0) {
-                        _statusBannerMessage.value = "Loaded $count official Zayaan Apps into the store."
-                        logAudit("CATALOG_SEEDED", "CATALOG", "starter-catalog", "Auto-seeded $count starter apps.")
+            var updatedCount = 0
+            val updatedById = mutableMapOf<String, StoreApp>()
+            try {
+                for (app in trackableApps) {
+                    val sourceUrl = app.githubRepoUrl.ifBlank { app.apkDownloadUrl }
+                    val resolved = withContext(Dispatchers.IO) {
+                        packageController.resolveLatestGitHubReleaseAsset(sourceUrl)
+                    } ?: continue
+                    val remoteVerName = resolved.tagName.trim()
+                    val remoteVerCode = resolved.versionCode
+                    val hasNewerRelease =
+                        (remoteVerCode > app.versionCode && remoteVerCode > 0L) ||
+                            (remoteVerName.isNotBlank() && !remoteVerName.equals(app.versionName.trim(), ignoreCase = true)) ||
+                            (app.apkDownloadUrl.isBlank() && resolved.browserDownloadUrl.isNotBlank())
+                    if (hasNewerRelease) {
+                        val updatedApp = app.copy(
+                            versionName = remoteVerName.ifBlank { app.versionName },
+                            versionCode = maxOf(app.versionCode, remoteVerCode),
+                            apkDownloadUrl = resolved.browserDownloadUrl.ifBlank { app.apkDownloadUrl },
+                            apkFileSize = resolved.fileSizeFormatted.ifBlank { app.apkFileSize },
+                            releaseNotes = resolved.releaseNotes.ifBlank { app.releaseNotes },
+                            sha256Checksum = resolved.sha256Checksum.ifBlank { app.sha256Checksum }
+                        )
+                        val key = updatedApp.appId.ifBlank { updatedApp.docId }
+                        updatedById[key] = updatedApp
+                        updatedCount++
+                        if (isAuthenticated && _isTrustedAdmin.value) {
+                            repository.updateApp(updatedApp, currentUserId)
+                        }
                     }
                 }
-                .onFailure { e ->
-                    Log.w("StoreViewModel", "Auto-seed skipped: ${e.message}")
+                if (updatedById.isNotEmpty()) {
+                    val latestPub = (_publishedAppsState.value as? UiState.Success)?.data ?: currentApps
+                    val mergedPub = latestPub.map { updatedById[it.appId.ifBlank { it.docId }] ?: it }
+                    _publishedAppsState.value = UiState.Success(mergedPub)
+                    refreshInstalledPackages(mergedPub)
+
+                    val latestAdm = (_adminAppsState.value as? UiState.Success)?.data
+                    if (latestAdm != null) {
+                        _adminAppsState.value = UiState.Success(
+                            latestAdm.map { updatedById[it.appId.ifBlank { it.docId }] ?: it }
+                        )
+                    }
                 }
+                if (!silent) {
+                    _statusBannerMessage.value = if (updatedCount > 0) {
+                        "Found $updatedCount app update(s) from GitHub Releases."
+                    } else {
+                        "All ${trackableApps.size} published app(s) are up to date."
+                    }
+                }
+            } finally {
+                isCheckingCatalogUpdates = false
+            }
         }
     }
 
@@ -842,14 +933,15 @@ class StoreViewModel(
         val currentApps = (_publishedAppsState.value as? UiState.Success)?.data ?: emptyList()
         refreshInstalledPackages(currentApps)
         checkGitHubSelfUpdate()
+        checkAllCatalogUpdates(silent = false)
         refreshCachedApks()
-        _statusBannerMessage.value = "Scanned device packages & checked GitHub for store updates."
     }
 
     fun rescanInstalledPackagesSilently() {
         val currentApps = (_publishedAppsState.value as? UiState.Success)?.data ?: emptyList()
         if (currentApps.isNotEmpty()) {
             refreshInstalledPackages(currentApps)
+            maybeAutoCheckCatalogUpdates(currentApps)
         }
         cleanupInstalledPackagesAndRefresh(silent = false)
     }
@@ -893,19 +985,6 @@ class StoreViewModel(
             val remoteRelease = packageController.fetchLatestGitHubStoreRelease()
             if (remoteRelease != null) {
                 latestGitHubStoreRelease = remoteRelease
-
-                val currentPublished = (_publishedAppsState.value as? UiState.Success)?.data
-                if (currentPublished != null) {
-                    val enrichedPublished = enrichCatalogWithLiveStoreRelease(currentPublished)
-                    _publishedAppsState.value = UiState.Success(enrichedPublished)
-                    refreshInstalledPackages(enrichedPublished)
-                }
-
-                val currentAdmin = (_adminAppsState.value as? UiState.Success)?.data
-                if (currentAdmin != null) {
-                    _adminAppsState.value = UiState.Success(enrichCatalogWithLiveStoreRelease(currentAdmin))
-                }
-
                 val selfStatus = packageController.inspectPackage(
                     packageName = remoteRelease.packageName,
                     remoteVersionCode = remoteRelease.versionCode,
@@ -917,7 +996,41 @@ class StoreViewModel(
                         notifiedUpdatePackages.add("com.zayaanapps.store")
                         packageController.postUpdateNotification(remoteRelease)
                     }
+                } else {
+                    _storeSelfUpdateApp.value = null
                 }
+            }
+        }
+    }
+
+    fun checkStoreSelfUpdateManual() {
+        if (_isCheckingStoreUpdate.value) return
+        _isCheckingStoreUpdate.value = true
+        _storeUpdateCheckMessage.value = "Checking for updates..."
+        viewModelScope.launch {
+            try {
+                val remoteRelease = withContext(Dispatchers.IO) {
+                    packageController.fetchLatestGitHubStoreRelease()
+                }
+                if (remoteRelease == null) {
+                    _storeUpdateCheckMessage.value = "Unable to check right now. Check your internet connection."
+                } else {
+                    latestGitHubStoreRelease = remoteRelease
+                    val selfStatus = packageController.inspectPackage(
+                        packageName = remoteRelease.packageName,
+                        remoteVersionCode = remoteRelease.versionCode,
+                        remoteVersionName = remoteRelease.versionName
+                    )
+                    if (selfStatus.updateAvailable) {
+                        _storeSelfUpdateApp.value = remoteRelease
+                        _storeUpdateCheckMessage.value = "Update available: v${remoteRelease.versionName} (current: v${BuildConfig.VERSION_NAME})"
+                    } else {
+                        _storeSelfUpdateApp.value = null
+                        _storeUpdateCheckMessage.value = "You're up to date (v${BuildConfig.VERSION_NAME})"
+                    }
+                }
+            } finally {
+                _isCheckingStoreUpdate.value = false
             }
         }
     }
@@ -993,12 +1106,16 @@ class StoreViewModel(
                 if (app.apkDownloadUrl.contains("github.com/", ignoreCase = true)) {
                     app.apkDownloadUrl
                 } else {
-                    "https://github.com/zayaanapps/zayaan-apps"
+                    ""
                 }
             }
-            val resolved = packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
-                ?: packageController.resolveLatestGitHubReleaseAsset(app.apkDownloadUrl)
-                ?: packageController.resolveLatestGitHubReleaseAsset("https://github.com/zayaanapps/zayaan-apps")
+            val resolved = if (repoCandidate.isNotBlank()) {
+                packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
+            } else {
+                null
+            } ?: app.apkDownloadUrl
+                .takeIf { it.contains("github.com/", ignoreCase = true) }
+                ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
 
             if (resolved != null) {
                 val updatedApp = app.copy(
@@ -1009,42 +1126,46 @@ class StoreViewModel(
                     releaseNotes = resolved.releaseNotes.ifBlank { app.releaseNotes },
                     sha256Checksum = resolved.sha256Checksum.ifBlank { app.sha256Checksum }
                 )
-                if (updatedApp.packageName == "com.zayaanapps.store" || updatedApp.appId == "zayaan-apps-store") {
+                val isStoreSelf = updatedApp.packageName.equals("com.zayaanapps.store", ignoreCase = true) ||
+                    updatedApp.appId.equals("zayaan-apps-store", ignoreCase = true)
+                if (isStoreSelf) {
                     latestGitHubStoreRelease = updatedApp
-                }
-                val matchKey = updatedApp.appId.ifBlank { updatedApp.docId }
-                val currentPublished = (_publishedAppsState.value as? UiState.Success)?.data
-                if (currentPublished != null) {
-                    val refreshed = currentPublished.map {
-                        if ((it.appId.ifBlank { it.docId }) == matchKey) updatedApp else it
+                    _storeSelfUpdateApp.value = updatedApp
+                } else {
+                    val matchKey = updatedApp.appId.ifBlank { updatedApp.docId }
+                    val currentPublished = (_publishedAppsState.value as? UiState.Success)?.data
+                    if (currentPublished != null) {
+                        val refreshed = currentPublished.map {
+                            if ((it.appId.ifBlank { it.docId }) == matchKey) updatedApp else it
+                        }
+                        _publishedAppsState.value = UiState.Success(refreshed)
+                        refreshInstalledPackages(refreshed)
                     }
-                    _publishedAppsState.value = UiState.Success(refreshed)
-                    refreshInstalledPackages(refreshed)
-                }
-                val currentAdmin = (_adminAppsState.value as? UiState.Success)?.data
-                if (currentAdmin != null) {
-                    _adminAppsState.value = UiState.Success(
-                        currentAdmin.map { if ((it.appId.ifBlank { it.docId }) == matchKey) updatedApp else it }
-                    )
+                    val currentAdmin = (_adminAppsState.value as? UiState.Success)?.data
+                    if (currentAdmin != null) {
+                        _adminAppsState.value = UiState.Success(
+                            currentAdmin.map { if ((it.appId.ifBlank { it.docId }) == matchKey) updatedApp else it }
+                        )
+                    }
                 }
                 _statusBannerMessage.value = "Found latest GitHub Release v${updatedApp.versionName} (${resolved.assetName}). Downloading APK..."
                 startApkDownload(updatedApp, autoPromptInstallContext = context, forceRedownload = true)
             } else {
-                // Fallback: try direct download from app.apkDownloadUrl, or open GitHub Releases page in browser
+                // Fallback: try direct download from app.apkDownloadUrl, or open its own GitHub Releases page
                 val fallbackReleasesPage = if (repoCandidate.contains("github.com/", ignoreCase = true)) {
                     val match = Regex("""https?://github\.com/[^/]+/[^/]+""", RegexOption.IGNORE_CASE).find(repoCandidate)
                     if (match != null) "${match.value.removeSuffix(".git")}/releases/latest" else app.apkDownloadUrl
                 } else {
-                    "https://github.com/zayaanapps/zayaan-apps/releases/latest"
+                    app.apkDownloadUrl
                 }
-                if (app.apkDownloadUrl.endsWith(".apk", ignoreCase = true)) {
-                    _statusBannerMessage.value = "Downloading latest APK from configured release URL..."
+                if (app.apkDownloadUrl.endsWith(".apk", ignoreCase = true) || app.apkDownloadUrl.startsWith("http", ignoreCase = true)) {
+                    _statusBannerMessage.value = "Downloading APK from configured release URL..."
                     startApkDownload(app, autoPromptInstallContext = context, forceRedownload = true)
-                } else if (context != null) {
-                    _statusBannerMessage.value = "Opening GitHub Releases page ($fallbackReleasesPage)..."
+                } else if (context != null && fallbackReleasesPage.isNotBlank()) {
+                    _statusBannerMessage.value = "Opening releases page..."
                     packageController.openDownloadUrlInBrowser(context, fallbackReleasesPage)
                 } else {
-                    startApkDownload(app, forceRedownload = true)
+                    _statusBannerMessage.value = "No valid APK download URL or GitHub release found for ${app.appName}."
                 }
             }
         }
@@ -1102,11 +1223,16 @@ class StoreViewModel(
                     if (rawApp.apkDownloadUrl.contains("github.com/", ignoreCase = true)) {
                         rawApp.apkDownloadUrl
                     } else {
-                        "https://github.com/zayaanapps/zayaan-apps"
+                        ""
                     }
                 }
-                val resolved = packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
-                    ?: packageController.resolveLatestGitHubReleaseAsset(rawApp.apkDownloadUrl)
+                val resolved = if (repoCandidate.isNotBlank()) {
+                    packageController.resolveLatestGitHubReleaseAsset(repoCandidate)
+                } else {
+                    null
+                } ?: rawApp.apkDownloadUrl
+                    .takeIf { it.contains("github.com/", ignoreCase = true) }
+                    ?.let { packageController.resolveLatestGitHubReleaseAsset(it) }
                 val app = if (resolved != null) {
                     rawApp.copy(
                         versionName = resolved.tagName.ifBlank { rawApp.versionName },
@@ -1839,24 +1965,6 @@ class StoreViewModel(
     }
 
     fun seedCatalogNow() {
-        if (!isAuthenticated) {
-            loadGuestPreviewStore()
-            _statusBannerMessage.value = "Official 8 Zayaan Apps catalog loaded."
-            return
-        }
-        viewModelScope.launch {
-            repository.seedOfficialZayaanCatalog(currentUserId)
-                .onSuccess { count ->
-                    _statusBannerMessage.value = if (count > 0) {
-                        "Seeded $count official Zayaan Apps into Firestore."
-                    } else {
-                        "All starter Zayaan Apps are already present in the catalog."
-                    }
-                    logAudit("CATALOG_SYNCED", "CATALOG", "official-zayaan-catalog", "Synced official Zayaan Apps catalog ($count new apps added).")
-                }
-                .onFailure { e ->
-                    _statusBannerMessage.value = "Failed to seed catalog: ${e.localizedMessage}"
-                }
-        }
+        checkAllCatalogUpdates(silent = false)
     }
 }

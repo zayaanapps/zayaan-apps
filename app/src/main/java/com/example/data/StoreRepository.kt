@@ -581,19 +581,17 @@ class StoreRepository(
         val payload = hashMapOf<String, Any>(
             "appId" to slug,
             "appName" to app.appName.trim().take(80).ifBlank { slug },
-            "packageName" to app.packageName.trim().take(150).ifBlank { "com.zayaanapps.custom" },
+            "packageName" to app.packageName.trim().take(150),
             "category" to if (app.category in STORE_CATEGORIES) app.category else "Other",
-            "developerName" to app.developerName.trim().take(80).ifBlank { "Zayaan Apps Studio" },
+            "developerName" to app.developerName.trim().take(80),
             "shortDescription" to app.shortDescription.trim().take(200),
-            "description" to app.description.trim().take(4000).ifBlank { "Official Zayaan Apps package." },
+            "description" to app.description.trim().take(4000),
             "iconUrl" to app.iconUrl.trim().take(1000),
             "screenshots" to app.screenshots.map { it.trim() }.filter { it.isNotEmpty() }.take(10),
-            "versionName" to app.versionName.trim().take(40).ifBlank { "1.0.0.1" },
+            "versionName" to app.versionName.trim().take(40),
             "versionCode" to app.versionCode.coerceIn(1L, 2_000_000_000L),
-            "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000).ifBlank {
-                "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk"
-            },
-            "apkFileSize" to app.apkFileSize.trim().take(40).ifBlank { "12.0 MB" },
+            "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000),
+            "apkFileSize" to app.apkFileSize.trim().take(40),
             "releaseNotes" to app.releaseNotes.trim().take(2000),
             "featured" to app.featured,
             "editorsChoice" to app.editorsChoice,
@@ -624,14 +622,12 @@ class StoreRepository(
         try {
             recordAppVersion(
                 appId = slug,
-                versionName = app.versionName.ifBlank { "1.0.0.1" },
+                versionName = app.versionName.trim(),
                 versionCode = app.versionCode.coerceAtLeast(1L),
-                apkDownloadUrl = app.apkDownloadUrl.ifBlank {
-                    "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk"
-                },
-                apkFileSize = app.apkFileSize.ifBlank { "12.0 MB" },
+                apkDownloadUrl = app.apkDownloadUrl.trim(),
+                apkFileSize = app.apkFileSize.trim(),
                 sha256Checksum = app.sha256Checksum,
-                changelog = app.releaseNotes.ifBlank { "Initial catalog release v${app.versionName}." },
+                changelog = app.releaseNotes.ifBlank { "Initial release v${app.versionName}." },
                 authorUid = authorUid
             )
         } catch (_: Exception) {
@@ -882,10 +878,10 @@ class StoreRepository(
                         category = doc.getString("category") ?: "Tools",
                         developerName = doc.getString("developerName") ?: "",
                         description = doc.getString("description") ?: "",
-                        versionName = doc.getString("versionName") ?: "1.0.0.1",
+                        versionName = doc.getString("versionName") ?: "",
                         versionCode = doc.getLong("versionCode") ?: 1L,
                         apkDownloadUrl = doc.getString("apkDownloadUrl") ?: "",
-                        apkFileSize = doc.getString("apkFileSize") ?: "12.0 MB",
+                        apkFileSize = doc.getString("apkFileSize") ?: "",
                         sha256Checksum = doc.getString("sha256Checksum") ?: "",
                         releaseNotes = doc.getString("releaseNotes") ?: "",
                         privacyPolicyUrl = doc.getString("privacyPolicyUrl") ?: "",
@@ -918,16 +914,14 @@ class StoreRepository(
         val payload = mapOf<String, Any>(
             "appId" to slug,
             "appName" to submission.appName.trim().take(80).ifBlank { slug },
-            "packageName" to submission.packageName.trim().take(150).ifBlank { "com.zayaanapps.$slug" },
+            "packageName" to submission.packageName.trim().take(150),
             "category" to if (submission.category in STORE_CATEGORIES) submission.category else "Tools",
-            "developerName" to submission.developerName.trim().take(80).ifBlank { "Community Developer" },
-            "description" to submission.description.trim().take(4000).ifBlank { "Submitted via Zayaan Developer Portal." },
-            "versionName" to submission.versionName.trim().take(40).ifBlank { "1.0.0.1" },
+            "developerName" to submission.developerName.trim().take(80),
+            "description" to submission.description.trim().take(4000),
+            "versionName" to submission.versionName.trim().take(40),
             "versionCode" to submission.versionCode.coerceIn(1L, 2_000_000_000L),
-            "apkDownloadUrl" to submission.apkDownloadUrl.trim().take(1000).ifBlank {
-                "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk"
-            },
-            "apkFileSize" to submission.apkFileSize.trim().take(40).ifBlank { "12.0 MB" },
+            "apkDownloadUrl" to submission.apkDownloadUrl.trim().take(1000),
+            "apkFileSize" to submission.apkFileSize.trim().take(40),
             "sha256Checksum" to submission.sha256Checksum.trim().take(128),
             "releaseNotes" to submission.releaseNotes.trim().take(2000),
             "privacyPolicyUrl" to submission.privacyPolicyUrl.trim().take(500),
@@ -1090,10 +1084,10 @@ class StoreRepository(
                         AppVersionRecord(
                             id = doc.id,
                             appId = appId,
-                            versionName = doc.getString("versionName") ?: "1.0.0.1",
+                            versionName = doc.getString("versionName") ?: "",
                             versionCode = doc.getLong("versionCode") ?: 1L,
                             apkDownloadUrl = doc.getString("apkDownloadUrl") ?: "",
-                            apkFileSize = doc.getString("apkFileSize") ?: "12.0 MB",
+                            apkFileSize = doc.getString("apkFileSize") ?: "",
                             sha256Checksum = doc.getString("sha256Checksum") ?: "",
                             changelog = doc.getString("changelog") ?: "",
                             authorUid = doc.getString("authorUid") ?: "",
@@ -1126,12 +1120,10 @@ class StoreRepository(
         val docId = "ver_${cleanAppId}_$cleanCode".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
         val payload = mapOf<String, Any>(
             "appId" to cleanAppId,
-            "versionName" to versionName.trim().take(40).ifBlank { "1.0.0.1" },
+            "versionName" to versionName.trim().take(40),
             "versionCode" to cleanCode,
-            "apkDownloadUrl" to apkDownloadUrl.trim().take(1000).ifBlank {
-                "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk"
-            },
-            "apkFileSize" to apkFileSize.trim().take(40).ifBlank { "12.0 MB" },
+            "apkDownloadUrl" to apkDownloadUrl.trim().take(1000),
+            "apkFileSize" to apkFileSize.trim().take(40),
             "sha256Checksum" to sha256Checksum.trim().take(128),
             "changelog" to changelog.trim().take(2000),
             "authorUid" to authorUid,
@@ -1276,22 +1268,9 @@ class StoreRepository(
     }
 
     /**
-     * Seeds the official Zayaan Apps starter catalog into Firestore when the catalog is empty
-     * or when triggered by the admin.
+     * Ensures default categories exist without inserting any demo applications.
      */
     suspend fun seedOfficialZayaanCatalog(authorUid: String): Result<Int> = runCatching {
-        val starterApps = officialStarterApps()
-
-        var seededCount = 0
-        for (app in starterApps) {
-            val docRef = db.collection("apps").document(app.appId)
-            val snap = docRef.get().await()
-            if (!snap.exists()) {
-                createApp(app, authorUid).getOrThrow()
-                seededCount++
-            }
-        }
-
         val defaultCategories = officialDefaultCategories()
         for (cat in defaultCategories) {
             try {
@@ -1300,10 +1279,45 @@ class StoreRepository(
                 // Non-admin users cannot write to categories; ignore gracefully
             }
         }
-        seededCount
+        0
+    }
+
+    /**
+     * Removes legacy seeded demo app documents (and the store self-listing) from Firestore
+     * only when they match the old hardcoded starter template or the store's own package ID.
+     */
+    suspend fun purgeLegacyDemoApps(): Result<Int> = runCatching {
+        var deletedCount = 0
+        for (legacyId in LEGACY_DEMO_APP_IDS) {
+            val docRef = db.collection("apps").document(legacyId)
+            val snap = runCatching { docRef.get().await() }.getOrNull() ?: continue
+            if (!snap.exists()) continue
+            val pkg = (snap.getString("packageName") ?: "").trim().lowercase()
+            val apkUrl = (snap.getString("apkDownloadUrl") ?: "").trim().lowercase()
+            val repoUrl = (snap.getString("githubRepoUrl") ?: "").trim().lowercase()
+            val isStoreSelf = legacyId == "zayaan-apps-store" || pkg == "com.zayaanapps.store"
+            val isLegacyTemplate = apkUrl.contains("zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps") ||
+                repoUrl.equals("https://github.com/zayaanapps/zayaan-apps", ignoreCase = true) ||
+                repoUrl.isBlank()
+            if (isStoreSelf || isLegacyTemplate) {
+                runCatching { docRef.delete().await() }.onSuccess { deletedCount++ }
+            }
+        }
+        deletedCount
     }
 
     companion object {
+        val LEGACY_DEMO_APP_IDS: Set<String> = setOf(
+            "zayaan-apps-store",
+            "zayaan-ai-studio",
+            "zayaan-file-commander",
+            "zayaan-cyber-runner",
+            "zayaan-focus-flow",
+            "zayaan-code-academy",
+            "zayaan-invoice-pro",
+            "zayaan-connect-hub"
+        )
+
         fun officialDefaultCategories(): List<StoreCategory> = listOf(
             StoreCategory("games", "Games", "Arcade, action, puzzle, and high-FPS Android gaming experiences.", 1),
             StoreCategory("tools", "Tools", "Essential system tools, package managers, and developer utilities.", 2),
@@ -1316,278 +1330,7 @@ class StoreRepository(
             StoreCategory("social-communication", "Social & Communication", "Community forums, developer channels, and messaging tools.", 9)
         )
 
-        fun officialStarterApps(): List<StoreApp> = listOf(
-            StoreApp(
-                appId = "zayaan-apps-store",
-                docId = "zayaan-apps-store",
-                appName = "Zayaan Apps Store",
-                packageName = "com.zayaanapps.store",
-                category = "Tools",
-                developerName = "Zayaan Apps Official",
-                shortDescription = "Official Zayaan Apps Android marketplace & GitHub Releases distribution client.",
-                description = "The official Zayaan Apps Android App Store & Web Distribution client. Discover, download, verify, and update official Zayaan Android applications directly from GitHub Releases with real-time version tracking.",
-                iconUrl = "https://raw.githubusercontent.com/zayaanapps/zayaan-apps/main/app/src/main/res/drawable/img_launcher_icon_1795021165006.jpg",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&q=80",
-                    "https://images.unsplash.com/photo-1551650975-87deedd944c3?w=800&q=80",
-                    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&q=80"
-                ),
-                versionName = BuildConfig.VERSION_NAME,
-                versionCode = BuildConfig.VERSION_CODE.toLong(),
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps-release.apk",
-                apkFileSize = "16.8 MB",
-                releaseNotes = "### Latest Updates, Fixes & Changes (v${BuildConfig.VERSION_NAME})\n• Automatically deletes downloaded APK packages right after installation completes\n• Guided device permission prompts for Install Unknown Apps and Notifications\n• Moved Package ID, version, compatibility & release specs into About This Application\n• Polished compact bordered Home & App Details UI with System/Light/Dark theme support",
-                featured = true,
-                editorsChoice = true,
-                essential = true,
-                published = true,
-                downloadCount = 128,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a, x86_64",
-                permissionsList = listOf("INTERNET", "REQUEST_INSTALL_PACKAGES", "POST_NOTIFICATIONS", "QUERY_ALL_PACKAGES"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = false
-            ),
-            StoreApp(
-                appId = "zayaan-ai-studio",
-                docId = "zayaan-ai-studio",
-                appName = "Zayaan AI Assistant",
-                packageName = "com.zayaanapps.aistudio",
-                category = "AI Apps",
-                developerName = "Zayaan AI Lab",
-                shortDescription = "Multimodal AI coding assistant, prompt library & voice reasoning companion.",
-                description = "Next-generation multimodal AI assistant built for Android. Includes code synthesis, markdown export, offline prompt library, and instant voice-to-text reasoning workflows.",
-                iconUrl = "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800&q=80",
-                    "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=800&q=80"
-                ),
-                versionName = "2.4.0.1",
-                versionCode = 24,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "18.6 MB",
-                releaseNotes = "v2.4.0.1:\n• Faster streaming responses\n• Added code syntax highlighting for Kotlin, Dart, and Python\n• Offline prompt templates",
-                featured = true,
-                editorsChoice = true,
-                essential = true,
-                published = true,
-                downloadCount = 342,
-                minAndroidSdk = 26,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a",
-                permissionsList = listOf("INTERNET", "RECORD_AUDIO"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-file-commander",
-                docId = "zayaan-file-commander",
-                appName = "Zayaan File Commander",
-                packageName = "com.zayaanapps.filecommander",
-                category = "Utilities",
-                developerName = "Zayaan Systems",
-                shortDescription = "Dual-pane Android file explorer, SHA-256 APK verifier & archive manager.",
-                description = "High-speed Android file manager, APK inspector, and archive extractor with Material 3 expressive design, storage heatmap analytics, and zero ads.",
-                iconUrl = "https://images.unsplash.com/photo-1618401471353-b98afee0b2eb?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=800&q=80",
-                    "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&q=80"
-                ),
-                versionName = "1.8.2.1",
-                versionCode = 18,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "9.4 MB",
-                releaseNotes = "v1.8.2.1:\n• Added SHA-256 APK checksum verification tool\n• Dual-pane tablet and foldable layout support",
-                featured = true,
-                editorsChoice = false,
-                essential = true,
-                published = true,
-                downloadCount = 215,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a",
-                permissionsList = listOf("INTERNET"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-cyber-runner",
-                docId = "zayaan-cyber-runner",
-                appName = "Cyber Grid Runner 3D",
-                packageName = "com.zayaanapps.cyberrunner",
-                category = "Games",
-                developerName = "Zayaan Interactive",
-                shortDescription = "120Hz synthwave arcade runner with gamepad support & offline procedural worlds.",
-                description = "Fast-paced neon synthwave arcade runner featuring 120Hz display support, controller compatibility, and procedural obstacle courses.",
-                iconUrl = "https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&q=80",
-                    "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=800&q=80"
-                ),
-                versionName = "3.1.0.1",
-                versionCode = 31,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "45.0 MB",
-                releaseNotes = "v3.1.0.1:\n• New Cyber Horizon endless stage\n• Full Bluetooth gamepad support",
-                featured = false,
-                editorsChoice = true,
-                essential = false,
-                published = true,
-                downloadCount = 519,
-                minAndroidSdk = 26,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a",
-                permissionsList = listOf("INTERNET", "VIBRATE"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-focus-flow",
-                docId = "zayaan-focus-flow",
-                appName = "Zayaan Focus & Pomodoro",
-                packageName = "com.zayaanapps.focusflow",
-                category = "Productivity",
-                developerName = "Zayaan Apps Official",
-                shortDescription = "Minimalist deep-work timer, Kanban task matrix & ambient soundscapes.",
-                description = "Minimalist deep-work timer, task matrix, and daily productivity analytics with ambient soundscapes and cloud sync.",
-                iconUrl = "https://images.unsplash.com/photo-1484480974693-6ca0a78fb36b?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1484480974693-6ca0a78fb36b?w=800&q=80"
-                ),
-                versionName = "1.5.0.1",
-                versionCode = 15,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "11.1 MB",
-                releaseNotes = "v1.5.0.1:\n• Added weekly streak heatmaps and Kanban task boards",
-                featured = false,
-                editorsChoice = false,
-                essential = true,
-                published = true,
-                downloadCount = 176,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a",
-                permissionsList = listOf("INTERNET", "POST_NOTIFICATIONS", "VIBRATE"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-code-academy",
-                docId = "zayaan-code-academy",
-                appName = "Zayaan Code Academy",
-                packageName = "com.zayaanapps.codeacademy",
-                category = "Education",
-                developerName = "Zayaan Education",
-                shortDescription = "Interactive Kotlin, Jetpack Compose, Flutter & GitHub Actions labs.",
-                description = "Interactive lessons, quizzes, and sandbox labs for learning Kotlin, Jetpack Compose, Flutter, and GitHub Actions automation on the go.",
-                iconUrl = "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=800&q=80"
-                ),
-                versionName = "1.2.0.1",
-                versionCode = 12,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "16.8 MB",
-                releaseNotes = "v1.2.0.1:\n• New Jetpack Compose & CI/CD tracks added",
-                featured = false,
-                editorsChoice = true,
-                essential = false,
-                published = true,
-                downloadCount = 143,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a",
-                permissionsList = listOf("INTERNET"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-invoice-pro",
-                docId = "zayaan-invoice-pro",
-                appName = "Zayaan Invoice & Ledger",
-                packageName = "com.zayaanapps.invoicepro",
-                category = "Business",
-                developerName = "Zayaan Systems",
-                shortDescription = "Offline-first PDF invoice generator, expense ledger & multi-currency billing.",
-                description = "Professional invoice creator, client billing tracker, and PDF receipt generator designed for freelancers and small businesses with offline-first accuracy.",
-                iconUrl = "https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=800&q=80",
-                    "https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=800&q=80"
-                ),
-                versionName = "1.1.0.1",
-                versionCode = 11,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "10.5 MB",
-                releaseNotes = "v1.1.0.1:\n• Instant PDF export & customizable tax templates",
-                featured = false,
-                editorsChoice = false,
-                essential = true,
-                published = true,
-                downloadCount = 94,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a",
-                permissionsList = listOf("INTERNET"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = true
-            ),
-            StoreApp(
-                appId = "zayaan-connect-hub",
-                docId = "zayaan-connect-hub",
-                appName = "Zayaan Connect Hub",
-                packageName = "com.zayaanapps.connecthub",
-                category = "Social & Communication",
-                developerName = "Zayaan Apps Official",
-                shortDescription = "Developer community channels, release announcements & markdown discussions.",
-                description = "Community hub for Zayaan Apps users and Android developers. Share release feedback, join beta testing channels, and discuss open-source Android tools.",
-                iconUrl = "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=256&q=80",
-                screenshots = listOf(
-                    "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=800&q=80"
-                ),
-                versionName = "1.0.4.1",
-                versionCode = 5,
-                apkDownloadUrl = "https://github.com/zayaanapps/zayaan-apps/releases/latest/download/zayaan-apps.apk",
-                apkFileSize = "12.8 MB",
-                releaseNotes = "v1.0.4.1:\n• Added direct GitHub release discussion threads",
-                featured = false,
-                editorsChoice = false,
-                essential = false,
-                published = true,
-                downloadCount = 87,
-                minAndroidSdk = 24,
-                targetAndroidSdk = 35,
-                architecture = "arm64-v8a, armeabi-v7a",
-                permissionsList = listOf("INTERNET", "POST_NOTIFICATIONS"),
-                privacyPolicyUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                websiteUrl = "https://zayaanapps.github.io/zayaan-apps/",
-                supportEmail = "zayaanapps@gmail.com",
-                githubRepoUrl = "https://github.com/zayaanapps/zayaan-apps",
-                offlineCapable = false
-            )
-        )
+        fun officialStarterApps(): List<StoreApp> = emptyList()
     }
 }
 
@@ -1616,7 +1359,7 @@ private fun DocumentSnapshot.toStoreAppOrNull(): StoreApp? {
     val appName = getString("appName") ?: return null
     val packageName = getString("packageName") ?: ""
     val category = getString("category") ?: "Other"
-    val developerName = getString("developerName") ?: "Zayaan Apps"
+    val developerName = getString("developerName") ?: ""
     val description = getString("description") ?: ""
     val shortDescription = getString("shortDescription")?.takeIf { it.isNotBlank() }
         ?: description.lineSequence().firstOrNull()?.take(140)
@@ -1626,11 +1369,11 @@ private fun DocumentSnapshot.toStoreAppOrNull(): StoreApp? {
     val screenshots = (get("screenshots") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
     @Suppress("UNCHECKED_CAST")
     val permissionsList = (get("permissionsList") as? List<*>)?.mapNotNull { it as? String }
-        ?: listOf("INTERNET")
-    val versionName = getString("versionName") ?: "1.0.0.1"
+        ?: emptyList()
+    val versionName = getString("versionName") ?: ""
     val versionCode = getLong("versionCode") ?: 1L
     val apkDownloadUrl = getString("apkDownloadUrl") ?: ""
-    val apkFileSize = getString("apkFileSize") ?: "10 MB"
+    val apkFileSize = getString("apkFileSize") ?: ""
     val releaseNotes = getString("releaseNotes") ?: ""
     val featured = getBoolean("featured") ?: false
     val editorsChoice = getBoolean("editorsChoice") ?: featured
@@ -1642,11 +1385,11 @@ private fun DocumentSnapshot.toStoreAppOrNull(): StoreApp? {
     val sha256Checksum = getString("sha256Checksum") ?: ""
     val minAndroidSdk = getLong("minAndroidSdk") ?: 24L
     val targetAndroidSdk = getLong("targetAndroidSdk") ?: 35L
-    val architecture = getString("architecture") ?: "arm64-v8a, armeabi-v7a"
-    val privacyPolicyUrl = getString("privacyPolicyUrl") ?: "https://zayaanapps.github.io/zayaan-apps/"
-    val websiteUrl = getString("websiteUrl") ?: "https://zayaanapps.github.io/zayaan-apps/"
+    val architecture = getString("architecture") ?: ""
+    val privacyPolicyUrl = getString("privacyPolicyUrl") ?: ""
+    val websiteUrl = getString("websiteUrl") ?: ""
     val supportEmail = getString("supportEmail") ?: "zayaanapps@gmail.com"
-    val githubRepoUrl = getString("githubRepoUrl") ?: "https://github.com/zayaanapps/zayaan-apps"
+    val githubRepoUrl = getString("githubRepoUrl") ?: ""
     val promoVideoUrl = getString("promoVideoUrl") ?: ""
     val offlineCapable = getBoolean("offlineCapable") ?: true
     val pageViews = getLong("pageViews") ?: 0L

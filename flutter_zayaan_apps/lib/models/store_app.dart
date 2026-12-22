@@ -118,10 +118,10 @@ class StoreAppModel {
     this.targetAndroidSdk = 35,
     this.architecture = 'arm64-v8a, armeabi-v7a',
     this.permissionsList = const ['INTERNET'],
-    this.privacyPolicyUrl = 'https://zayaanapps.github.io/zayaan-apps/',
-    this.websiteUrl = 'https://zayaanapps.github.io/zayaan-apps/',
+    this.privacyPolicyUrl = '',
+    this.websiteUrl = '',
     this.supportEmail = 'zayaanapps@gmail.com',
-    this.githubRepoUrl = 'https://github.com/zayaanapps/zayaan-apps',
+    this.githubRepoUrl = '',
     this.sha256Checksum = '',
     this.promoVideoUrl = '',
     this.offlineCapable = true,
@@ -141,9 +141,9 @@ class StoreAppModel {
     return StoreAppModel(
       appId: (data['appId'] as String?) ?? doc.id,
       appName: (data['appName'] as String?) ?? 'Untitled App',
-      packageName: (data['packageName'] as String?) ?? 'com.zayaanapps.app',
+      packageName: (data['packageName'] as String?) ?? '',
       category: (data['category'] as String?) ?? 'Tools',
-      developerName: (data['developerName'] as String?) ?? 'Zayaan Apps Studio',
+      developerName: (data['developerName'] as String?) ?? '',
       shortDescription: shortDesc.isNotEmpty
           ? shortDesc
           : (desc.isNotEmpty ? desc.split('\n').first : ''),
@@ -153,10 +153,10 @@ class StoreAppModel {
               ?.map((e) => e.toString())
               .toList() ??
           const <String>[],
-      versionName: (data['versionName'] as String?) ?? '1.0.0.1',
+      versionName: (data['versionName'] as String?) ?? '',
       versionCode: (data['versionCode'] as num?)?.toInt() ?? 1,
       apkDownloadUrl: (data['apkDownloadUrl'] as String?) ?? '',
-      apkFileSize: (data['apkFileSize'] as String?) ?? '12.0 MB',
+      apkFileSize: (data['apkFileSize'] as String?) ?? '',
       releaseNotes: (data['releaseNotes'] as String?) ?? '',
       featured: featuredVal,
       editorsChoice: (data['editorsChoice'] as bool?) ?? featuredVal,
@@ -167,18 +167,15 @@ class StoreAppModel {
       reviewCount: (data['reviewCount'] as num?)?.toInt() ?? 0,
       minAndroidSdk: (data['minAndroidSdk'] as num?)?.toInt() ?? 24,
       targetAndroidSdk: (data['targetAndroidSdk'] as num?)?.toInt() ?? 35,
-      architecture: (data['architecture'] as String?) ?? 'arm64-v8a, armeabi-v7a',
+      architecture: (data['architecture'] as String?) ?? '',
       permissionsList: (data['permissionsList'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
-          const <String>['INTERNET'],
-      privacyPolicyUrl: (data['privacyPolicyUrl'] as String?) ??
-          'https://zayaanapps.github.io/zayaan-apps/',
-      websiteUrl:
-          (data['websiteUrl'] as String?) ?? 'https://zayaanapps.github.io/zayaan-apps/',
+          const <String>[],
+      privacyPolicyUrl: (data['privacyPolicyUrl'] as String?) ?? '',
+      websiteUrl: (data['websiteUrl'] as String?) ?? '',
       supportEmail: (data['supportEmail'] as String?) ?? 'zayaanapps@gmail.com',
-      githubRepoUrl: (data['githubRepoUrl'] as String?) ??
-          'https://github.com/zayaanapps/zayaan-apps',
+      githubRepoUrl: (data['githubRepoUrl'] as String?) ?? '',
       sha256Checksum: (data['sha256Checksum'] as String?) ?? '',
       promoVideoUrl: (data['promoVideoUrl'] as String?) ?? '',
       offlineCapable: (data['offlineCapable'] as bool?) ?? true,
@@ -633,7 +630,7 @@ class AppVersionRecordModel {
     required this.versionName,
     required this.versionCode,
     required this.apkDownloadUrl,
-    this.apkFileSize = '12.0 MB',
+    this.apkFileSize = '',
     this.sha256Checksum = '',
     this.releaseNotes = '',
   });
@@ -644,10 +641,10 @@ class AppVersionRecordModel {
     return AppVersionRecordModel(
       id: (data['id'] as String?) ?? doc.id,
       appId: (data['appId'] as String?) ?? '',
-      versionName: (data['versionName'] as String?) ?? '1.0.0.1',
+      versionName: (data['versionName'] as String?) ?? '',
       versionCode: (data['versionCode'] as num?)?.toInt() ?? 1,
       apkDownloadUrl: (data['apkDownloadUrl'] as String?) ?? '',
-      apkFileSize: (data['apkFileSize'] as String?) ?? '12.0 MB',
+      apkFileSize: (data['apkFileSize'] as String?) ?? '',
       sha256Checksum: (data['sha256Checksum'] as String?) ?? '',
       releaseNotes: (data['releaseNotes'] as String?) ?? '',
     );

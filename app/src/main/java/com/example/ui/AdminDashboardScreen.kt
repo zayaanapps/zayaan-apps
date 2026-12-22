@@ -132,6 +132,7 @@ import com.example.data.STORE_CATEGORIES
 import com.example.data.StoreApp
 import com.example.data.StoreCategory
 import com.example.data.StoreNotification
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -288,7 +289,7 @@ fun AdminDashboardScreen(
                             onClick = { showNotificationDialog = true }
                         )
                         AdminActionPillButton(
-                            label = "Sync",
+                            label = "Updates",
                             icon = Icons.Default.Restore,
                             modifier = Modifier
                                 .weight(1f)
@@ -833,27 +834,18 @@ private fun AppEditorDialog(
                                             validationError = null
                                             scope.launch {
                                                 val resolved = packageController.resolveLatestGitHubReleaseAsset(url)
-                                                    ?: packageController.resolveLatestGitHubReleaseAsset("https://github.com/zayaanapps/zayaan-apps")
                                                 isFetching = false
                                                 if (resolved != null) {
                                                     if (appName.isBlank() || isNew) {
-                                                        val inferredName = resolved.repo.replace("-", " ").split(" ").joinToString(" ") { it.replaceFirstChar { ch -> ch.uppercase() } }
+                                                        val inferredName = resolved.repoName.ifBlank {
+                                                            resolved.repo.replace("-", " ").split(" ").joinToString(" ") { it.replaceFirstChar { ch -> ch.uppercase() } }
+                                                        }
                                                         appName = inferredName
                                                         if (!appIdManuallyEdited) {
                                                             appId = resolved.repo.lowercase()
                                                         }
-                                                        if (!packageManuallyEdited) {
-                                                            if (resolved.packageName.isNotBlank()) {
-                                                                packageName = resolved.packageName
-                                                            } else {
-                                                                val cleanRepo = resolved.repo.removePrefix("zayaan-").removePrefix("zayaan_").removePrefix("zayaan")
-                                                                val pkgSuffix = cleanRepo.replace(Regex("[^a-z0-9]"), "").ifBlank { resolved.repo.replace(Regex("[^a-z0-9]"), "") }
-                                                                packageName = if (resolved.repo.equals("zayaan-apps", ignoreCase = true)) {
-                                                                    "com.zayaanapps.store"
-                                                                } else {
-                                                                    "com.zayaanapps.$pkgSuffix"
-                                                                }
-                                                            }
+                                                        if (!packageManuallyEdited && resolved.packageName.isNotBlank()) {
+                                                            packageName = resolved.packageName
                                                         }
                                                     }
                                                     versionName = resolved.tagName
@@ -1316,11 +1308,11 @@ private fun AppEditorDialog(
                             appName = cleanName,
                             packageName = cleanPkg,
                             category = category,
-                            developerName = developerName.trim().ifBlank { "Zayaan Apps Studio" },
+                            developerName = developerName.trim(),
                             shortDescription = cleanShort,
                             versionName = cleanVersion,
                             versionCode = parsedCode,
-                            apkFileSize = apkFileSize.trim().ifBlank { "12.0 MB" },
+                            apkFileSize = apkFileSize.trim(),
                             apkDownloadUrl = cleanUrl,
                             sha256Checksum = sha256Checksum.trim(),
                             iconUrl = iconUrl.trim(),
@@ -1330,8 +1322,8 @@ private fun AppEditorDialog(
                                 if (isNew) "Initial release v$cleanVersion." else "Updated release v$cleanVersion."
                             },
                             supportEmail = supportEmail.trim().ifBlank { "zayaanapps@gmail.com" },
-                            githubRepoUrl = githubRepoUrl.trim().ifBlank { "https://github.com/zayaanapps/zayaan-apps" },
-                            privacyPolicyUrl = privacyPolicyUrl.trim().ifBlank { "https://zayaanapps.github.io/zayaan-apps/" },
+                            githubRepoUrl = githubRepoUrl.trim(),
+                            privacyPolicyUrl = privacyPolicyUrl.trim(),
                             featured = featured,
                             editorsChoice = editorsChoice,
                             essential = essential,
@@ -1675,6 +1667,7 @@ private fun PublishNewAppScreen(
     var selectedApkAssetName by remember { mutableStateOf("") }
     var packageSourceLabel by remember { mutableStateOf("") }
     var apkBinaryVerified by remember { mutableStateOf(false) }
+    var fetchJob by remember { mutableStateOf<Job?>(null) }
     var isFetching by remember { mutableStateOf(false) }
     var isVerifyingApk by remember { mutableStateOf(false) }
     var verifyProgress by remember { mutableStateOf(0) }
@@ -1687,54 +1680,61 @@ private fun PublishNewAppScreen(
     val packageController = remember(context) { AndroidPackageController(context) }
     val cs = MaterialTheme.colorScheme
 
-    val runApkBinaryVerification: () -> Unit = {
-        val url = apkDownloadUrl.trim()
+    suspend fun verifyApkBinaryInternal(targetUrl: String) {
+        val url = targetUrl.trim()
         if (url.isBlank()) {
             statusIsError = true
             statusMessage = "Enter or fetch an APK download URL first."
-        } else {
-            isVerifyingApk = true
-            verifyProgress = 0
-            statusIsError = false
-            statusMessage = null
-            scope.launch {
-                val result = packageController.inspectRemoteApkUrl(url) { pct ->
-                    verifyProgress = pct
-                }
-                isVerifyingApk = false
-                result.onSuccess { info ->
-                    if (info.packageName.isNotBlank()) {
-                        packageName = info.packageName
-                        packageManuallyEdited = true
-                        packageSourceLabel = "Verified from APK binary"
-                    }
-                    if (info.appLabel.isNotBlank() && !info.appLabel.equals("app", ignoreCase = true)) {
-                        appName = info.appLabel
-                        if (!appIdManuallyEdited) {
-                            appId = info.appLabel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-                        }
-                    }
-                    if (info.versionName.isNotBlank()) {
-                        versionName = info.versionName
-                    }
-                    if (info.versionCode > 0L) {
-                        versionCodeText = info.versionCode.toString()
-                    }
-                    if (info.sizeFormatted.isNotBlank()) {
-                        apkFileSize = info.sizeFormatted
-                    }
-                    if (info.sha256.isNotBlank()) {
-                        sha256Checksum = info.sha256
-                    }
-                    apkBinaryVerified = true
-                    statusIsError = false
-                    statusMessage = "APK verified: ${info.packageName} · v${info.versionName} (${info.versionCode}) · ${info.sizeFormatted}"
-                }.onFailure { err ->
-                    apkBinaryVerified = false
-                    statusIsError = true
-                    statusMessage = "APK verification failed: ${err.message ?: "Unable to read APK"}"
-                }
+            return
+        }
+        isVerifyingApk = true
+        verifyProgress = 0
+        try {
+            val result = packageController.inspectRemoteApkUrl(url) { pct ->
+                verifyProgress = pct
             }
+            result.onSuccess { info ->
+                if (info.packageName.isNotBlank()) {
+                    packageName = info.packageName
+                    packageSourceLabel = "Verified from APK binary"
+                }
+                if (info.appLabel.isNotBlank()) {
+                    appName = info.appLabel
+                    if (!appIdManuallyEdited) {
+                        appId = info.appLabel.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    }
+                }
+                if (info.versionName.isNotBlank()) {
+                    versionName = info.versionName
+                }
+                if (info.versionCode > 0L) {
+                    versionCodeText = info.versionCode.toString()
+                }
+                if (info.sizeFormatted.isNotBlank()) {
+                    apkFileSize = info.sizeFormatted
+                }
+                if (info.sha256.isNotBlank()) {
+                    sha256Checksum = info.sha256
+                }
+                apkBinaryVerified = true
+                statusIsError = false
+                statusMessage = "Verified from APK: ${info.packageName} · v${info.versionName} (${info.versionCode}) · ${info.sizeFormatted}"
+            }.onFailure { err ->
+                apkBinaryVerified = false
+                statusIsError = true
+                statusMessage = "APK verify failed: ${err.message ?: "Unable to read APK"}"
+            }
+        } finally {
+            isVerifyingApk = false
+        }
+    }
+
+    val runApkBinaryVerification: () -> Unit = {
+        fetchJob?.cancel()
+        statusIsError = false
+        statusMessage = null
+        fetchJob = scope.launch {
+            verifyApkBinaryInternal(apkDownloadUrl)
         }
     }
 
@@ -1744,36 +1744,38 @@ private fun PublishNewAppScreen(
             statusIsError = true
             statusMessage = "Paste a public GitHub repo URL first."
         } else {
-            isFetching = true
+            fetchJob?.cancel()
+            // Reset stale flags so re-fetching or switching repos always updates every field
+            packageManuallyEdited = false
+            appIdManuallyEdited = false
             apkBinaryVerified = false
+            packageSourceLabel = ""
+            isFetching = true
             statusIsError = false
             statusMessage = null
-            scope.launch {
-                val resolved = packageController.resolveLatestGitHubReleaseAsset(url)
-                isFetching = false
+            fetchJob = scope.launch {
+                val resolved = try {
+                    packageController.resolveLatestGitHubReleaseAsset(url)
+                } finally {
+                    isFetching = false
+                }
                 if (resolved != null) {
                     githubRepoUrl = "https://github.com/${resolved.owner}/${resolved.repo}"
                     availableApkAssets = resolved.apkAssets
                     selectedApkAssetName = resolved.assetName
                     ownerAvatarSuggestion = resolved.ownerAvatarUrl
 
-                    if (resolved.repoName.isNotBlank()) {
-                        appName = resolved.repoName
-                        if (!appIdManuallyEdited) {
-                            appId = resolved.repo.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-                        }
-                    }
+                    appName = resolved.repoName
+                    appId = resolved.repo.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
                     developerName = resolved.owner
                     if (resolved.suggestedCategory in STORE_CATEGORIES) {
                         category = resolved.suggestedCategory
                     }
-                    if (!packageManuallyEdited) {
-                        packageName = resolved.packageName
-                        packageSourceLabel = if (resolved.packageName.isNotBlank()) {
-                            resolved.packageNameSource
-                        } else {
-                            "Not found — tap Verify APK"
-                        }
+                    packageName = resolved.packageName
+                    packageSourceLabel = if (resolved.packageName.isNotBlank()) {
+                        resolved.packageNameSource
+                    } else {
+                        "Checking APK binary..."
                     }
                     versionName = resolved.tagName
                     versionCodeText = resolved.versionCode.toString()
@@ -1788,17 +1790,18 @@ private fun PublishNewAppScreen(
                     if (resolved.releaseNotes.isNotBlank()) {
                         releaseNotes = resolved.releaseNotes
                     }
-                    if (resolved.homepageUrl.isNotBlank() && privacyPolicyUrl.isBlank()) {
+                    if (resolved.homepageUrl.isNotBlank()) {
                         privacyPolicyUrl = resolved.homepageUrl
                     }
 
-                    val foundParts = buildList {
-                        add("v${resolved.tagName}")
-                        if (resolved.fileSizeFormatted.isNotBlank()) add(resolved.fileSizeFormatted)
-                        if (resolved.packageName.isNotBlank()) add(resolved.packageName) else add("package missing")
-                    }
                     statusIsError = false
-                    statusMessage = "Fetched ${foundParts.joinToString(" · ")}. Tap Verify APK for 100% exact binary info."
+                    statusMessage = "Repo fetched. Reading exact APK details..."
+
+                    // Phase 2: Automatically inspect the actual APK binary for 100% real
+                    // app name, package name, versionName, versionCode, exact size & SHA-256!
+                    if (resolved.browserDownloadUrl.isNotBlank()) {
+                        verifyApkBinaryInternal(resolved.browserDownloadUrl)
+                    }
                 } else {
                     availableApkAssets = emptyList()
                     statusIsError = true
@@ -2035,13 +2038,29 @@ private fun PublishNewAppScreen(
                             }
 
                             if (isVerifyingApk) {
-                                LinearProgressIndicator(
-                                    progress = { (verifyProgress / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(5.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    LinearProgressIndicator(
+                                        progress = { (verifyProgress / 100f).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            fetchJob?.cancel()
+                                            isVerifyingApk = false
+                                            statusIsError = false
+                                            statusMessage = "APK check cancelled. You can tap Verify APK anytime."
+                                        }
+                                    ) {
+                                        Text("Skip", fontSize = 12.sp)
+                                    }
+                                }
                             }
 
                             if (availableApkAssets.size > 1) {
@@ -2068,6 +2087,10 @@ private fun PublishNewAppScreen(
                                                         sha256Checksum = asset.sha256Digest
                                                     }
                                                     apkBinaryVerified = false
+                                                    fetchJob?.cancel()
+                                                    fetchJob = scope.launch {
+                                                        verifyApkBinaryInternal(asset.downloadUrl)
+                                                    }
                                                 },
                                                 label = { Text(label, fontSize = 11.5.sp, maxLines = 1) }
                                             )

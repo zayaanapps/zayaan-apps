@@ -262,11 +262,7 @@ fun StoreHomeScreen(
                 selectedSubcategory == "All" &&
                 selectedSortOption == SortOption.RELEVANCE
 
-            val liveStoreVersion = allApps
-                .firstOrNull { it.packageName == "com.zayaanapps.store" || it.appId == "zayaan-apps-store" }
-                ?.versionName
-                ?.takeIf { it.isNotBlank() }
-                ?: BuildConfig.VERSION_NAME
+            val liveStoreVersion = BuildConfig.VERSION_NAME
 
             LazyColumn(
                 modifier = Modifier
@@ -574,27 +570,23 @@ fun StoreHomeScreen(
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
-                                    text = "No apps found",
+                                    text = if (isDefaultDiscoveryView) "No apps published yet" else "No matching apps",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Try a different search or load the starter catalog.",
+                                    text = if (isDefaultDiscoveryView) {
+                                        "Published apps will appear here automatically."
+                                    } else {
+                                        "Try a different search or clear filters."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (!isDefaultDiscoveryView) {
-                                        OutlinedButton(onClick = onResetFilters) {
-                                            Text("Reset")
-                                        }
-                                    }
-                                    Button(
-                                        onClick = onSeedDefaultCatalog,
-                                        modifier = Modifier.testTag("seed_default_catalog_button")
-                                    ) {
-                                        Text("Load Starter Apps")
+                                if (!isDefaultDiscoveryView) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    OutlinedButton(onClick = onResetFilters) {
+                                        Text("Reset")
                                     }
                                 }
                             }

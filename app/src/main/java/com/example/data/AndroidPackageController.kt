@@ -668,8 +668,7 @@ class AndroidPackageController(private val context: Context) {
             ) {
                 initialCall.close()
                 val discovered = resolveLatestGitHubReleaseAsset(resolvedDownloadUrl)
-                    ?: resolveLatestGitHubReleaseAsset(app.githubRepoUrl)
-                    ?: resolveLatestGitHubReleaseAsset("https://github.com/zayaanapps/zayaan-apps")
+                    ?: app.githubRepoUrl.takeIf { it.isNotBlank() }?.let { resolveLatestGitHubReleaseAsset(it) }
                 if (discovered != null && discovered.browserDownloadUrl != resolvedDownloadUrl) {
                     resolvedDownloadUrl = discovered.browserDownloadUrl
                     initialCall = httpClient.newCall(buildDownloadRequest(resolvedDownloadUrl, existingBytes)).execute()
@@ -981,6 +980,261 @@ class AndroidPackageController(private val context: Context) {
         }
     }
 
+    private fun stripCodeComments(input: String): String {
+        val noBlock = input.replace(Regex("""/\*[\s\S]*?\*/"""), "")
+        return noBlock.lines().joinToString("\n") { line ->
+            val idx = line.indexOf("//")
+            if (idx >= 0 && !line.contains("://")) line.substring(0, idx) else line
+        }
+    }
+
+    private fun stripXmlComments(input: String): String {
+        return input.replace(Regex("""<!--[\s\S]*?-->"""), "")
+    }
+
+    private fun fetchRawText(url: String): String? {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "ZayaanAppsStore-Android/1.0")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) resp.body?.string() else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun fetchRepoTreePaths(
+        owner: String,
+        repo: String,
+        defaultBranch: String
+    ): Pair<String, List<String>> {
+        val branches = listOf(defaultBranch, "main", "master").distinct()
+        for (branch in branches) {
+            val treeStr = fetchGitHubJson("https://api.github.com/repos/$owner/$repo/git/trees/$branch?recursive=1")
+                ?: continue
+            try {
+                val tree = JSONObject(treeStr).optJSONArray("tree") ?: continue
+                val paths = mutableListOf<String>()
+                for (i in 0 until tree.length()) {
+                    val item = tree.optJSONObject(i) ?: continue
+                    if (item.optString("type") == "blob") {
+                        val p = item.optString("path", "")
+                        if (p.isNotBlank()) paths.add(p)
+                    }
+                }
+                if (paths.isNotEmpty()) return branch to paths
+            } catch (_: Exception) {
+                // try next branch
+            }
+        }
+        return defaultBranch to emptyList()
+    }
+
+    private data class RepoBuildMetadata(
+        val appName: String = "",
+        val packageName: String = "",
+        val packageSource: String = "",
+        val versionName: String = "",
+        val versionCode: Long = 0L
+    )
+
+    private fun resolveRepoBuildMetadata(
+        owner: String,
+        repo: String,
+        branch: String,
+        treePaths: List<String>
+    ): RepoBuildMetadata {
+        val appIdRegex = Regex("""\bapplicationId\s*(?:=|\s)\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
+        val namespaceRegex = Regex("""\bnamespace\s*(?:=|\s)\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
+        val manifestPkgRegex = Regex("""\bpackage\s*=\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
+        val versionNameRegex = Regex("""\bversionName\s*(?:=|\s)\s*["']([^"'\s]+)["']""")
+        val versionCodeRegex = Regex("""\bversionCode\s*(?:=|\s)\s*(\d+)""")
+        val xmlAppNameRegex = Regex("""<string\s+[^>]*name\s*=\s*["']app_name["'][^>]*>([^<]+)</string>""")
+        val manifestLabelRegex = Regex("""android:label\s*=\s*["']([^"'@][^"']*)["']""")
+
+        var foundAppName = ""
+        var foundPkg = ""
+        var foundPkgSource = ""
+        var fallbackPkg = ""
+        var fallbackPkgSource = ""
+        var foundVersionName = ""
+        var foundVersionCode = 0L
+
+        fun rawUrl(path: String): String {
+            val encoded = path.split("/").joinToString("/") { Uri.encode(it) }
+            return "https://raw.githubusercontent.com/$owner/$repo/$branch/$encoded"
+        }
+
+        // 1. Inspect Gradle build files from tree (prioritize app modules, ignore tests/build outputs)
+        val gradleCandidates = treePaths.filter { p ->
+            val l = p.lowercase()
+            (l.endsWith("/build.gradle.kts") || l.endsWith("/build.gradle") ||
+                l == "build.gradle.kts" || l == "build.gradle") &&
+                !l.contains("/build/") && !l.contains("/androidtest/") && !l.contains("/test/")
+        }.sortedBy { p ->
+            val l = p.lowercase()
+            when {
+                l == "app/build.gradle.kts" || l == "app/build.gradle" -> 0
+                l == "android/app/build.gradle.kts" || l == "android/app/build.gradle" -> 1
+                l.endsWith("androidapp/build.gradle.kts") || l.endsWith("androidapp/build.gradle") -> 2
+                l.endsWith("composeapp/build.gradle.kts") || l.endsWith("composeapp/build.gradle") -> 3
+                l.contains("/app/") -> 4
+                else -> 10
+            }
+        }.ifEmpty {
+            listOf(
+                "app/build.gradle.kts",
+                "app/build.gradle",
+                "android/app/build.gradle.kts",
+                "android/app/build.gradle"
+            )
+        }.take(6)
+
+        for (path in gradleCandidates) {
+            val raw = fetchRawText(rawUrl(path)) ?: continue
+            val clean = stripCodeComments(raw)
+            if (foundPkg.isBlank()) {
+                val m = appIdRegex.find(clean)
+                if (m != null) {
+                    val candidate = m.groupValues[1].trim()
+                    if (candidate.contains(".") && !candidate.startsWith("$")) {
+                        foundPkg = candidate
+                        foundPkgSource = path
+                    }
+                }
+            }
+            if (fallbackPkg.isBlank()) {
+                val ns = namespaceRegex.find(clean)?.groupValues?.getOrNull(1)?.trim() ?: ""
+                if (ns.contains(".") && ns != "com.example" && !ns.startsWith("com.example.")) {
+                    fallbackPkg = ns
+                    fallbackPkgSource = "$path (namespace)"
+                }
+            }
+            if (foundVersionName.isBlank()) {
+                val vn = versionNameRegex.find(clean)?.groupValues?.getOrNull(1)?.trim() ?: ""
+                if (vn.isNotBlank() && !vn.contains("$") && !vn.startsWith("flutter.")) {
+                    foundVersionName = vn
+                }
+            }
+            if (foundVersionCode == 0L) {
+                val vc = versionCodeRegex.find(clean)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (vc > 0L) foundVersionCode = vc
+            }
+            if (foundPkg.isNotBlank() && foundVersionName.isNotBlank() && foundVersionCode > 0L) break
+        }
+
+        // 2. Flutter pubspec.yaml for version & name
+        val pubspecPath = treePaths.firstOrNull { it.equals("pubspec.yaml", ignoreCase = true) }
+        if (pubspecPath != null) {
+            val raw = fetchRawText(rawUrl(pubspecPath))
+            if (raw != null) {
+                val verMatch = Regex("""(?m)^version:\s*([0-9][0-9A-Za-z._-]*)(?:\+(\d+))?""").find(raw)
+                if (verMatch != null) {
+                    if (foundVersionName.isBlank()) foundVersionName = verMatch.groupValues[1].trim()
+                    if (foundVersionCode == 0L) {
+                        foundVersionCode = verMatch.groupValues.getOrNull(2)?.toLongOrNull() ?: 0L
+                    }
+                }
+            }
+        }
+
+        // 3. strings.xml for exact Android app_name (skip localized values-xx/)
+        val stringsCandidates = treePaths.filter { p ->
+            val l = p.lowercase()
+            l.endsWith("/res/values/strings.xml") && !l.contains("/build/") && !l.contains("/test/")
+        }.sortedBy { p ->
+            val l = p.lowercase()
+            when {
+                l.startsWith("app/") -> 0
+                l.startsWith("android/app/") -> 1
+                else -> 5
+            }
+        }.ifEmpty {
+            listOf("app/src/main/res/values/strings.xml", "android/app/src/main/res/values/strings.xml")
+        }.take(4)
+
+        for (path in stringsCandidates) {
+            val raw = fetchRawText(rawUrl(path)) ?: continue
+            val clean = stripXmlComments(raw)
+            val m = xmlAppNameRegex.find(clean)
+            if (m != null) {
+                val value = m.groupValues[1]
+                    .replace("&amp;", "&")
+                    .replace("\\'", "'")
+                    .trim()
+                if (value.isNotBlank() &&
+                    !value.equals("My Application", ignoreCase = true) &&
+                    !value.equals("app", ignoreCase = true)
+                ) {
+                    foundAppName = value
+                    break
+                }
+            }
+        }
+
+        // 4. AndroidManifest.xml fallback for app label & package=
+        val manifestCandidates = treePaths.filter { p ->
+            val l = p.lowercase()
+            l.endsWith("androidmanifest.xml") &&
+                l.contains("/main/") &&
+                !l.contains("/build/") &&
+                !l.contains("/test/")
+        }.take(3)
+
+        for (path in manifestCandidates) {
+            val raw = fetchRawText(rawUrl(path)) ?: continue
+            val clean = stripXmlComments(raw)
+            if (foundAppName.isBlank()) {
+                val lm = manifestLabelRegex.find(clean)
+                val labelVal = lm?.groupValues?.getOrNull(1)?.trim() ?: ""
+                if (labelVal.isNotBlank() && !labelVal.equals("My Application", ignoreCase = true)) {
+                    foundAppName = labelVal
+                }
+            }
+            if (foundPkg.isBlank() && fallbackPkg.isBlank()) {
+                val pm = manifestPkgRegex.find(clean)
+                val pkgVal = pm?.groupValues?.getOrNull(1)?.trim() ?: ""
+                if (pkgVal.contains(".") && pkgVal != "com.example" && !pkgVal.startsWith("com.example.")) {
+                    fallbackPkg = pkgVal
+                    fallbackPkgSource = "$path (manifest)"
+                }
+            }
+        }
+
+        // 5. metadata.json fallback for AI Studio Android apps
+        if (foundAppName.isBlank()) {
+            val metaPath = treePaths.firstOrNull { it.equals("metadata.json", ignoreCase = true) }
+            if (metaPath != null) {
+                val raw = fetchRawText(rawUrl(metaPath))
+                if (raw != null) {
+                    try {
+                        val name = JSONObject(raw).optString("name", "").trim()
+                        if (name.isNotBlank() &&
+                            !name.equals("Untitled", ignoreCase = true) &&
+                            !name.equals("New App", ignoreCase = true)
+                        ) {
+                            foundAppName = name
+                        }
+                    } catch (_: Exception) {
+                        // ignore
+                    }
+                }
+            }
+        }
+
+        return RepoBuildMetadata(
+            appName = foundAppName,
+            packageName = foundPkg.ifBlank { fallbackPkg },
+            packageSource = if (foundPkg.isNotBlank()) foundPkgSource else fallbackPkgSource,
+            versionName = foundVersionName,
+            versionCode = foundVersionCode
+        )
+    }
+
     private fun parseGitHubOwnerAndRepo(rawInput: String): Pair<String, String>? {
         val trimmed = rawInput.trim()
         if (trimmed.isBlank()) return null
@@ -1119,14 +1373,15 @@ class AndroidPackageController(private val context: Context) {
 
     /**
      * Resolves accurate repository info, latest/tagged release `.apk` assets, exact file size,
-     * SHA-256 (from GitHub asset digest or release notes), exact package name (`applicationId` first),
-     * and app icon URL (via Git Tree API) from any public GitHub repository or release URL.
+     * SHA-256 (from GitHub asset digest or release notes), real `app_name` / `applicationId` /
+     * `versionName` / `versionCode` (via one Git Tree scan across Gradle, Manifest, strings.xml,
+     * pubspec.yaml, metadata.json), and app icon URL from any public GitHub repo or release URL.
      */
     suspend fun resolveLatestGitHubReleaseAsset(repoOrReleaseUrl: String): ResolvedGitHubReleaseAsset? = withContext(Dispatchers.IO) {
         try {
             val (owner, repo) = parseGitHubOwnerAndRepo(repoOrReleaseUrl) ?: return@withContext null
 
-            // 1. Query repo metadata first to get real default_branch, description, topics, homepage, avatar
+            // 1. Query repo metadata first for default_branch, description, topics, homepage, avatar
             var defaultBranch = "main"
             var repoDescription = ""
             var homepageUrl = ""
@@ -1199,10 +1454,10 @@ class AndroidPackageController(private val context: Context) {
             val finalRelease = releaseJson ?: return@withContext null
             val primaryAsset = apkAssets.firstOrNull() ?: return@withContext null
 
-            val tagName = finalRelease.optString("tag_name", "").removePrefix("v").removePrefix("V").trim()
+            val rawTag = finalRelease.optString("tag_name", "").removePrefix("v").removePrefix("V").trim()
             val htmlUrl = finalRelease.optString("html_url", "https://github.com/$owner/$repo/releases/latest")
             val rawBody = finalRelease.optString("body", "")
-            val releaseNotes = cleanGitHubReleaseNotes(rawBody, tagName.ifBlank { "1.0.0" })
+            val releaseNotes = cleanGitHubReleaseNotes(rawBody, rawTag.ifBlank { "1.0.0" })
 
             // Prefer GitHub's verified asset SHA-256 digest if present, otherwise parse release body
             val parsedSha256 = primaryAsset.sha256Digest.ifBlank {
@@ -1217,32 +1472,48 @@ class AndroidPackageController(private val context: Context) {
             }
             val formattedSize = formatExactFileSize(exactBytes)
 
-            val (exactPkg, pkgSource) = resolveExactPackageNameFromGitHubRepo(owner, repo, defaultBranch)
-            val exactIcon = resolveExactAppIconUrlFromGitHubRepo(owner, repo, defaultBranch) ?: ""
+            // Single Git Tree fetch used for Gradle/Manifest/strings.xml AND icon discovery
+            val (resolvedBranch, treePaths) = fetchRepoTreePaths(owner, repo, defaultBranch)
+            val buildMeta = resolveRepoBuildMetadata(owner, repo, resolvedBranch, treePaths)
+            val exactIcon = resolveExactAppIconUrlFromTree(owner, repo, resolvedBranch, treePaths) ?: ""
             val suggestedCategory = inferCategoryFromRepo(topics, repoDescription, repo)
+
+            val tagLooksLikeVersion = Regex("""^\d+(\.\d+)+""").containsMatchIn(rawTag)
+            val finalVersionName = when {
+                buildMeta.versionName.isNotBlank() && !tagLooksLikeVersion -> buildMeta.versionName
+                rawTag.isNotBlank() -> rawTag
+                buildMeta.versionName.isNotBlank() -> buildMeta.versionName
+                else -> "1.0.0"
+            }
+            val finalVersionCode = if (buildMeta.versionCode > 0L) {
+                buildMeta.versionCode
+            } else {
+                computeVersionCodeFromTag(finalVersionName)
+            }
+            val finalAppName = buildMeta.appName.ifBlank { humanizeRepoName(repo) }
 
             ResolvedGitHubReleaseAsset(
                 owner = owner,
                 repo = repo,
-                tagName = tagName.ifBlank { "1.0.0" },
-                versionCode = computeVersionCodeFromTag(tagName),
+                tagName = finalVersionName,
+                versionCode = finalVersionCode,
                 assetName = primaryAsset.name,
                 browserDownloadUrl = primaryAsset.downloadUrl,
                 fileSizeFormatted = formattedSize,
                 releaseNotes = releaseNotes,
                 releaseHtmlUrl = htmlUrl,
                 sha256Checksum = parsedSha256,
-                packageName = exactPkg,
+                packageName = buildMeta.packageName,
                 iconUrl = exactIcon,
                 sizeBytes = exactBytes,
                 apkAssets = apkAssets,
-                repoName = humanizeRepoName(repo),
+                repoName = finalAppName,
                 repoDescription = repoDescription,
                 homepageUrl = homepageUrl,
-                defaultBranch = defaultBranch,
+                defaultBranch = resolvedBranch,
                 suggestedCategory = suggestedCategory,
                 ownerAvatarUrl = ownerAvatarUrl,
-                packageNameSource = pkgSource
+                packageNameSource = buildMeta.packageSource
             )
         } catch (_: Exception) {
             null
@@ -1250,84 +1521,15 @@ class AndroidPackageController(private val context: Context) {
     }
 
     /**
-     * Resolves the real Android `applicationId` first (Kotlin DSL & Groovy, including Flutter projects),
-     * avoiding template `namespace = "com.example"` collisions. Falls back to `namespace` / `package=`
-     * only when no `applicationId` is declared anywhere.
+     * Locates the highest-resolution real launcher/app icon PNG/JPG/WebP from the already-fetched
+     * GitHub file tree, falling back to a short HEAD probe of standard paths if the tree is empty.
      */
-    private suspend fun resolveExactPackageNameFromGitHubRepo(
+    private fun resolveExactAppIconUrlFromTree(
         owner: String,
         repo: String,
-        defaultBranch: String
-    ): Pair<String, String> = withContext(Dispatchers.IO) {
-        val candidatePaths = listOf(
-            "app/build.gradle.kts",
-            "app/build.gradle",
-            "android/app/build.gradle.kts",
-            "android/app/build.gradle",
-            "build.gradle.kts",
-            "build.gradle",
-            "app/src/main/AndroidManifest.xml",
-            "android/app/src/main/AndroidManifest.xml",
-            "AndroidManifest.xml"
-        )
-        val branches = listOf(defaultBranch, "main", "master").distinct()
-        var fallbackPkg = ""
-        var fallbackSource = ""
-
-        val appIdRegex = Regex("""applicationId\s*(?:=|\s)\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
-        val namespaceRegex = Regex("""namespace\s*(?:=|\s)\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
-        val manifestPkgRegex = Regex("""package\s*=\s*["']([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)["']""")
-
-        for (branch in branches) {
-            var branchHit = false
-            for (path in candidatePaths) {
-                try {
-                    val contentUrl = "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
-                    val req = Request.Builder().url(contentUrl).build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
-                        branchHit = true
-                        val text = resp.body?.string() ?: return@use
-
-                        // 1. Always prefer applicationId!
-                        val appIdMatch = appIdRegex.find(text)
-                        if (appIdMatch != null) {
-                            val candidate = appIdMatch.groupValues[1].trim()
-                            if (candidate.contains(".") && !candidate.startsWith("$")) {
-                                return@withContext candidate to path
-                            }
-                        }
-
-                        // 2. Store namespace/manifest package as fallback only (skip generic com.example if possible)
-                        val nsCandidate = namespaceRegex.find(text)?.groupValues?.getOrNull(1)?.trim()
-                            ?: manifestPkgRegex.find(text)?.groupValues?.getOrNull(1)?.trim()
-                            ?: ""
-                        if (nsCandidate.isNotBlank() && nsCandidate.contains(".") && !nsCandidate.startsWith("$")) {
-                            val isGeneric = nsCandidate == "com.example" || nsCandidate.startsWith("com.example.")
-                            if (fallbackPkg.isBlank() || (!isGeneric && fallbackPkg.startsWith("com.example"))) {
-                                fallbackPkg = nsCandidate
-                                fallbackSource = "$path (namespace)"
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                    // continue
-                }
-            }
-            if (branchHit && fallbackPkg.isNotBlank()) break
-        }
-        fallbackPkg to fallbackSource
-    }
-
-    /**
-     * Searches the repository file tree once via the GitHub Trees API to locate the highest-resolution
-     * real launcher/app icon PNG/JPG/WebP, falling back to a short HEAD probe of standard paths.
-     */
-    private suspend fun resolveExactAppIconUrlFromGitHubRepo(
-        owner: String,
-        repo: String,
-        defaultBranch: String
-    ): String? = withContext(Dispatchers.IO) {
+        branch: String,
+        treePaths: List<String>
+    ): String? {
         val imageExts = listOf(".png", ".webp", ".jpg", ".jpeg")
 
         fun scoreIconPath(path: String): Int {
@@ -1354,33 +1556,19 @@ class AndroidPackageController(private val context: Context) {
             return score
         }
 
-        val branches = listOf(defaultBranch, "main", "master").distinct()
-        for (branch in branches) {
-            val treeStr = fetchGitHubJson("https://api.github.com/repos/$owner/$repo/git/trees/$branch?recursive=1")
-            if (treeStr != null) {
-                try {
-                    val tree = JSONObject(treeStr).optJSONArray("tree")
-                    if (tree != null) {
-                        var bestPath = ""
-                        var bestScore = 0
-                        for (i in 0 until tree.length()) {
-                            val item = tree.optJSONObject(i) ?: continue
-                            if (item.optString("type") != "blob") continue
-                            val path = item.optString("path", "")
-                            val score = scoreIconPath(path)
-                            if (score > bestScore) {
-                                bestScore = score
-                                bestPath = path
-                            }
-                        }
-                        if (bestPath.isNotBlank()) {
-                            val encodedPath = bestPath.split("/").joinToString("/") { Uri.encode(it) }
-                            return@withContext "https://raw.githubusercontent.com/$owner/$repo/$branch/$encodedPath"
-                        }
-                    }
-                } catch (_: Exception) {
-                    // fall back to HEAD probe
+        if (treePaths.isNotEmpty()) {
+            var bestPath = ""
+            var bestScore = 0
+            for (path in treePaths) {
+                val score = scoreIconPath(path)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestPath = path
                 }
+            }
+            if (bestPath.isNotBlank()) {
+                val encodedPath = bestPath.split("/").joinToString("/") { Uri.encode(it) }
+                return "https://raw.githubusercontent.com/$owner/$repo/$branch/$encodedPath"
             }
         }
 
@@ -1397,27 +1585,25 @@ class AndroidPackageController(private val context: Context) {
             "icon.png",
             "logo.png"
         )
-        for (branch in branches) {
-            for (path in fallbackPaths) {
-                try {
-                    val contentUrl = "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
-                    val req = Request.Builder().url(contentUrl).head().build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) return@withContext contentUrl
-                    }
-                } catch (_: Exception) {
-                    // continue
+        for (path in fallbackPaths) {
+            try {
+                val contentUrl = "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
+                val req = Request.Builder().url(contentUrl).head().build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return contentUrl
                 }
+            } catch (_: Exception) {
+                // continue
             }
         }
-        null
+        return null
     }
 
     /**
      * Downloads an APK temporarily to cache, verifies its EXACT byte size, SHA-256 checksum,
      * and inspects it with Android's `PackageManager.getPackageArchiveInfo` to extract the
      * 100% real packageName, app label, versionName, versionCode, and minSdkVersion.
-     * Deletes the temp file automatically when finished.
+     * Supports coroutine cancellation and deletes the temp file automatically when finished.
      */
     suspend fun inspectRemoteApkUrl(
         apkUrl: String,
@@ -1447,6 +1633,7 @@ class AndroidPackageController(private val context: Context) {
                     FileOutputStream(tempFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -1488,11 +1675,26 @@ class AndroidPackageController(private val context: Context) {
                 if (appInfo != null) {
                     appInfo.sourceDir = tempFile.absolutePath
                     appInfo.publicSourceDir = tempFile.absolutePath
-                    appLabel = try {
-                        pm.getApplicationLabel(appInfo)?.toString()?.trim() ?: ""
+                    val nonLocalized = appInfo.nonLocalizedLabel?.toString()?.trim().orEmpty()
+                    val fromRes = if (appInfo.labelRes != 0) {
+                        try {
+                            pm.getResourcesForApplication(appInfo).getString(appInfo.labelRes).trim()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    } else ""
+                    val fromPm = try {
+                        pm.getApplicationLabel(appInfo)?.toString()?.trim().orEmpty()
                     } catch (_: Exception) {
                         ""
                     }
+                    val picked = sequenceOf(nonLocalized, fromRes, fromPm)
+                        .firstOrNull {
+                            it.isNotBlank() &&
+                                !it.startsWith("@") &&
+                                !it.equals(archiveInfo.packageName, ignoreCase = true)
+                        }.orEmpty()
+                    appLabel = picked
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         minSdk = appInfo.minSdkVersion
                     }
@@ -1518,6 +1720,8 @@ class AndroidPackageController(private val context: Context) {
                     )
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {

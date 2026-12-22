@@ -28,11 +28,14 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppThemeMode
+import com.example.data.StoreApp
 
 @Composable
 fun WebDevOpsAndSettingsScreen(
@@ -69,6 +73,11 @@ fun WebDevOpsAndSettingsScreen(
     isAdminUser: Boolean = false,
     canInstallUnknownApps: Boolean = true,
     notificationsPermissionGranted: Boolean = true,
+    storeSelfUpdateApp: StoreApp? = null,
+    isCheckingStoreUpdate: Boolean = false,
+    storeUpdateCheckMessage: String? = null,
+    onCheckStoreUpdate: () -> Unit = {},
+    onInstallStoreUpdate: (StoreApp) -> Unit = {},
     onThemeModeChange: (AppThemeMode) -> Unit,
     onNotifyUpdatesChange: (Boolean) -> Unit,
     onRequestNotificationPermission: () -> Unit,
@@ -138,45 +147,110 @@ fun WebDevOpsAndSettingsScreen(
                         }
                     }
 
+                    val updateAvailable = storeSelfUpdateApp != null
+                    val updateStatusText = storeUpdateCheckMessage ?: when {
+                        isCheckingStoreUpdate -> "Checking for updates..."
+                        updateAvailable -> "Update available: v${storeSelfUpdateApp!!.versionName}"
+                        else -> "Current version: v${BuildConfig.VERSION_NAME}"
+                    }
+
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.14f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (updateAvailable) Icons.Default.SystemUpdate else Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App Update",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = updateStatusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (updateAvailable) cs.primary else cs.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (updateAvailable && storeSelfUpdateApp != null) {
+                            Button(
+                                onClick = { onInstallStoreUpdate(storeSelfUpdateApp) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_install_store_update_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Update v${storeSelfUpdateApp.versionName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                         FilledTonalButton(
-                            onClick = { onOpenUrl(context, "https://zayaanapps.github.io/zayaan-apps/") },
+                            onClick = onCheckStoreUpdate,
+                            enabled = !isCheckingStoreUpdate,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("settings_check_update_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            if (isCheckingStoreUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Web Store", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = if (isCheckingStoreUpdate) "Checking..." else "Check Update",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    }
 
-                        OutlinedButton(
-                            onClick = {
-                                onOpenUrl(context, "https://github.com/zayaanapps/zayaan-apps/releases/latest")
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.28f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("direct_latest_release_apk_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.RocketLaunch,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                    OutlinedButton(
+                        onClick = { onOpenUrl(context, "https://zayaanapps.github.io/zayaan-apps/") },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_open_web_store_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Web Store", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
