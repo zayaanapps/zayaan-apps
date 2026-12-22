@@ -1903,7 +1903,7 @@ private fun PublishNewAppScreen(
     var screenshotsText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var releaseNotes by remember { mutableStateOf("") }
-    var supportEmail by remember { mutableStateOf("") }
+    var supportEmail by remember { mutableStateOf("zayaanapps@gmail.com") }
     var githubRepoUrl by remember { mutableStateOf("") }
     var privacyPolicyUrl by remember { mutableStateOf("") }
     var featured by remember { mutableStateOf(false) }
@@ -1919,6 +1919,47 @@ private fun PublishNewAppScreen(
     val packageController = remember(context) { AndroidPackageController(context) }
     var isFetching by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
+
+    val handlePublish = {
+        val name = appName.trim()
+        val pkg = packageName.trim()
+        val dlUrl = apkDownloadUrl.trim()
+        if (name.isBlank() || pkg.isBlank() || dlUrl.isBlank()) {
+            validationError = "Please fill in App Name, Package Name, and APK Download URL (or Fetch from GitHub)."
+        } else {
+            val finalAppId = appId.trim().ifBlank {
+                name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+            }.ifBlank { "app-${System.currentTimeMillis()}" }
+            val vCode = versionCodeText.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+            val newApp = StoreApp(
+                docId = finalAppId,
+                appId = finalAppId,
+                appName = name,
+                packageName = pkg,
+                category = category,
+                developerName = developerName.trim(),
+                shortDescription = shortDescription.trim().ifBlank { description.take(120) },
+                versionName = versionName.trim().ifBlank { "1.0.0.1" },
+                versionCode = vCode,
+                apkFileSize = apkFileSize.trim().ifBlank { "15.0 MB" },
+                apkDownloadUrl = dlUrl,
+                sha256Checksum = sha256Checksum.trim(),
+                iconUrl = iconUrl.trim(),
+                screenshots = screenshotsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
+                description = description.trim().ifBlank { shortDescription },
+                releaseNotes = releaseNotes.trim(),
+                supportEmail = supportEmail.trim().ifBlank { "zayaanapps@gmail.com" },
+                githubRepoUrl = githubRepoUrl.trim(),
+                privacyPolicyUrl = privacyPolicyUrl.trim(),
+                featured = featured,
+                editorsChoice = editorsChoice,
+                essential = essential,
+                published = published,
+                offlineCapable = offlineCapable
+            )
+            onSave(newApp)
+        }
+    }
 
     androidx.activity.compose.BackHandler(onBack = onDismiss)
 
@@ -1969,46 +2010,7 @@ private fun PublishNewAppScreen(
                         }
                     }
                     Button(
-                        onClick = {
-                            val name = appName.trim()
-                            val pkg = packageName.trim()
-                            val dlUrl = apkDownloadUrl.trim()
-                            if (name.isBlank() || pkg.isBlank() || dlUrl.isBlank()) {
-                                validationError = "Please fill in App Name, Package Name, and APK Download URL (or Fetch from GitHub)."
-                            } else {
-                                val finalAppId = appId.trim().ifBlank {
-                                    name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-                                }.ifBlank { "app-${System.currentTimeMillis()}" }
-                                val vCode = versionCodeText.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
-                                val newApp = StoreApp(
-                                    docId = finalAppId,
-                                    appId = finalAppId,
-                                    appName = name,
-                                    packageName = pkg,
-                                    category = category,
-                                    developerName = developerName.trim(),
-                                    shortDescription = shortDescription.trim().ifBlank { description.take(120) },
-                                    versionName = versionName.trim().ifBlank { "1.0.0.1" },
-                                    versionCode = vCode,
-                                    apkFileSize = apkFileSize.trim().ifBlank { "15.0 MB" },
-                                    apkDownloadUrl = dlUrl,
-                                    sha256Checksum = sha256Checksum.trim(),
-                                    iconUrl = iconUrl.trim(),
-                                    screenshots = screenshotsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
-                                    description = description.trim().ifBlank { shortDescription },
-                                    releaseNotes = releaseNotes.trim(),
-                                    supportEmail = supportEmail.trim(),
-                                    githubRepoUrl = githubRepoUrl.trim(),
-                                    privacyPolicyUrl = privacyPolicyUrl.trim(),
-                                    featured = featured,
-                                    editorsChoice = editorsChoice,
-                                    essential = essential,
-                                    published = published,
-                                    offlineCapable = offlineCapable
-                                )
-                                onSave(newApp)
-                            }
-                        },
+                        onClick = handlePublish,
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                     ) {
@@ -2516,6 +2518,43 @@ private fun PublishNewAppScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            Surface(
+                color = cs.surface,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("cancel_publish_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Cancel", fontWeight = FontWeight.Bold)
+                    }
+                    Button(
+                        onClick = handlePublish,
+                        modifier = Modifier
+                            .weight(1.5f)
+                            .height(48.dp)
+                            .testTag("confirm_publish_button"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Publish App", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
             }
