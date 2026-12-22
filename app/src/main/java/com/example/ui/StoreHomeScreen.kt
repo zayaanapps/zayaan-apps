@@ -25,13 +25,17 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Star
@@ -74,6 +78,7 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppCollection
+import com.example.data.DownloadState
 import com.example.data.InstalledPackageStatus
 import com.example.data.SortOption
 import com.example.data.StoreApp
@@ -102,6 +107,7 @@ fun StoreHomeScreen(
     notifications: List<StoreNotification> = emptyList(),
     customCollections: List<AppCollection> = emptyList(),
     installedStatuses: Map<String, InstalledPackageStatus>,
+    downloadStates: Map<String, DownloadState> = emptyMap(),
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: (String) -> Unit = {},
     onClearSearchHistory: () -> Unit = {},
@@ -110,6 +116,8 @@ fun StoreHomeScreen(
     onSortOptionSelect: (SortOption) -> Unit = {},
     onResetFilters: () -> Unit = {},
     onAppClick: (StoreApp) -> Unit,
+    onQuickActionClick: ((StoreApp) -> Unit)? = null,
+    onCancelDownload: (String) -> Unit = {},
     onSeedDefaultCatalog: () -> Unit
 ) {
     when (appsState) {
@@ -594,10 +602,14 @@ fun StoreHomeScreen(
                     }
                 } else {
                     items(filteredApps, key = { it.appId.ifBlank { it.docId } }) { app ->
+                        val itemId = app.appId.ifBlank { app.docId }
                         StoreAppListRowCard(
                             app = app,
                             installedStatus = installedStatuses[app.packageName],
-                            onClick = { onAppClick(app) }
+                            downloadState = downloadStates[itemId] ?: DownloadState.Idle,
+                            onClick = { onAppClick(app) },
+                            onQuickActionClick = onQuickActionClick?.let { handler -> { handler(app) } },
+                            onCancelDownload = { onCancelDownload(itemId) }
                         )
                     }
                 }
@@ -878,7 +890,10 @@ private fun FeaturedAppSpotlightCard(
 fun StoreAppListRowCard(
     app: StoreApp,
     installedStatus: InstalledPackageStatus?,
-    onClick: () -> Unit
+    downloadState: DownloadState = DownloadState.Idle,
+    onClick: () -> Unit,
+    onQuickActionClick: (() -> Unit)? = null,
+    onCancelDownload: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     Card(
@@ -963,10 +978,234 @@ fun StoreAppListRowCard(
                 }
             }
             Spacer(modifier = Modifier.width(10.dp))
-            PackageInstallStatusBadge(installedStatus = installedStatus)
+            if (onQuickActionClick != null) {
+                QuickAppActionPill(
+                    installedStatus = installedStatus,
+                    downloadState = downloadState,
+                    appId = app.appId.ifBlank { app.docId },
+                    onActionClick = onQuickActionClick,
+                    onCancelClick = onCancelDownload
+                )
+            } else {
+                PackageInstallStatusBadge(installedStatus = installedStatus)
+            }
         }
     }
 }
+
+@Composable
+private fun QuickAppActionPill(
+    installedStatus: InstalledPackageStatus?,
+    downloadState: DownloadState,
+    appId: String,
+    onActionClick: () -> Unit,
+    onCancelClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    when (downloadState) {
+        is DownloadState.Downloading -> {
+            Surface(
+                color = cs.primaryContainer.copy(alpha = 0.85f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onCancelClick)
+                    .testTag("quick_cancel_download_$appId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    CircularProgressIndicator(
+                        progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.size(13.dp),
+                        strokeWidth = 2.dp,
+                        color = cs.onPrimaryContainer
+                    )
+                    Text(
+                        text = "${downloadState.progressPercent}%",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Cancel download",
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
+
+        is DownloadState.Paused -> {
+            Surface(
+                color = cs.tertiaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onActionClick)
+                    .testTag("quick_action_resume_$appId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CloudDownload,
+                        contentDescription = "Resume download",
+                        tint = cs.onTertiaryContainer,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Resume",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onTertiaryContainer,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        is DownloadState.Failed -> {
+            Surface(
+                color = cs.errorContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onActionClick)
+                    .testTag("quick_action_retry_$appId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Retry download",
+                        tint = cs.onErrorContainer,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Retry",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onErrorContainer,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        is DownloadState.ReadyToInstall -> {
+            Surface(
+                color = cs.secondaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onActionClick)
+                    .testTag("quick_action_install_$appId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.InstallMobile,
+                        contentDescription = "Install APK",
+                        tint = cs.onSecondaryContainer,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Install",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.onSecondaryContainer,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        else -> {
+            val (bg, fg, icon, label, desc) = when {
+                installedStatus == null || !installedStatus.isInstalled -> QuickActionSpec(
+                    cs.primaryContainer.copy(alpha = 0.85f),
+                    cs.onPrimaryContainer,
+                    Icons.Default.CloudDownload,
+                    "Get",
+                    "Download app"
+                )
+                installedStatus.updateAvailable -> QuickActionSpec(
+                    cs.tertiaryContainer,
+                    cs.onTertiaryContainer,
+                    Icons.Default.SystemUpdate,
+                    "Update",
+                    "Update app"
+                )
+                else -> QuickActionSpec(
+                    cs.secondaryContainer,
+                    cs.onSecondaryContainer,
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    "Open",
+                    "Open app"
+                )
+            }
+            Surface(
+                color = bg,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onActionClick)
+                    .testTag("quick_action_${label.lowercase()}_$appId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = desc,
+                        tint = fg,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class QuickActionSpec(
+    val background: androidx.compose.ui.graphics.Color,
+    val content: androidx.compose.ui.graphics.Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val label: String,
+    val description: String
+)
 
 @Composable
 private fun AppIconTile(

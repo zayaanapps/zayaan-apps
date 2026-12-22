@@ -84,7 +84,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -813,20 +815,18 @@ fun AppDetailScreen(
                                         Text("Install (v$apkVersionLabel)")
                                     }
                                 }
-                                if (downloadState.computedSha256.isNotBlank()) {
-                                    Text(
-                                        text = "APK SHA-256: ${downloadState.computedSha256.take(24)}... (${if (downloadState.checksumVerified) "Checksum Verified" else "Checksum Warning"})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                val verifyText: String? = when {
+                                    hasSignatureConflict -> "Signature mismatch — uninstall first"
+                                    downloadState.computedSha256.isNotBlank() && !downloadState.checksumVerified -> "Checksum mismatch"
+                                    downloadState.computedSha256.isNotBlank() && downloadState.checksumVerified -> "APK verified"
+                                    else -> null
                                 }
-                                if (downloadState.signingCertSha256.isNotBlank()) {
+                                if (verifyText != null) {
                                     Text(
-                                        text = "Signing Cert SHA-256: ${downloadState.signingCertSha256.take(24)}... (${if (downloadState.signatureMatchesInstalled) "Signature Verified" else "Signature Differs"})",
+                                        text = verifyText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = if (downloadState.signatureMatchesInstalled) {
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (verifyText == "APK verified") {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.error
@@ -903,6 +903,59 @@ fun AppDetailScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Install")
+                                }
+                            }
+                        }
+                    }
+
+                    // Flexible download options row
+                    if (downloadState !is DownloadState.Downloading) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (app.apkDownloadUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = { onStartDownload(app) },
+                                    modifier = Modifier.testTag("direct_apk_download_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Direct APK", fontSize = 12.sp)
+                                }
+                            }
+                            if (app.apkDownloadUrl.isNotBlank() || app.githubRepoUrl.isNotBlank()) {
+                                TextButton(
+                                    onClick = { onOpenBrowserDownload(context, app) },
+                                    modifier = Modifier.testTag("browser_download_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Browser", fontSize = 12.sp)
+                                }
+                            }
+                            if (downloadState is DownloadState.ReadyToInstall || downloadState is DownloadState.Failed) {
+                                TextButton(
+                                    onClick = { onDownloadLatestGitHubRelease(context, app) },
+                                    modifier = Modifier.testTag("redownload_apk_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Re-download", fontSize = 12.sp)
                                 }
                             }
                         }
@@ -2186,169 +2239,76 @@ fun MyAppsScreen(
         (app.appId.ifBlank { app.docId }) in comparisonAppIds
     }
 
+    val activeEntries = downloadStates.entries.filter { it.value !is DownloadState.Idle }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("my_apps_list"),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Compact, Theme-Adaptive Library Header Card
+        // Minimal Header
         item {
-            val headerGradient = if (isDark) {
-                listOf(Color(0xFF0C2235), Color(0xFF092A27))
-            } else {
-                listOf(Color(0xFFEAF8F1), Color(0xFFF1F7FC))
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, cs.primary.copy(alpha = if (isDark) 0.34f else 0.24f)),
-                colors = CardDefaults.cardColors(containerColor = cs.surface)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "My Apps",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onSurface
+                    )
+                    Text(
+                        text = "${installedApps.size} installed · ${updatesAvailableApps.size} updates",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRefreshScan,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.horizontalGradient(headerGradient))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .height(48.dp)
+                        .testTag("scan_updates_button")
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.zayaan_logo_badge),
-                                contentDescription = "Zayaan Apps Logo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(
-                                    text = "Library, Downloads & Updates",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Updates, downloads, installed & saved apps",
-                                    fontSize = 11.sp,
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            color = cs.surface.copy(alpha = if (isDark) 0.85f else 0.94f),
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable(onClick = onRefreshScan)
-                                .testTag("scan_updates_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Scan for app updates",
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Scan",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.primary
-                                )
-                            }
-                        }
-                    }
-
-                    // Compact bordered summary strip
-                    Surface(
-                        color = cs.surface.copy(alpha = if (isDark) 0.62f else 0.88f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.22f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MyAppsSummaryMetric(
-                                icon = Icons.Default.SystemUpdate,
-                                label = "${updatesAvailableApps.size} Updates",
-                                tint = if (updatesAvailableApps.isNotEmpty()) cs.tertiary else cs.primary
-                            )
-                            VerticalDivider(modifier = Modifier.height(11.dp), color = cs.outline.copy(alpha = 0.22f))
-                            MyAppsSummaryMetric(
-                                icon = Icons.Default.PhoneAndroid,
-                                label = "${installedApps.size} Installed",
-                                tint = cs.primary
-                            )
-                            VerticalDivider(modifier = Modifier.height(11.dp), color = cs.outline.copy(alpha = 0.22f))
-                            MyAppsSummaryMetric(
-                                icon = Icons.Default.Favorite,
-                                label = "${favoriteApps.size} Favs",
-                                tint = cs.secondary
-                            )
-                            VerticalDivider(modifier = Modifier.height(11.dp), color = cs.outline.copy(alpha = 0.22f))
-                            MyAppsSummaryMetric(
-                                icon = Icons.Default.Bookmark,
-                                label = "${bookmarkedApps.size} Saved",
-                                tint = cs.tertiary
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Scan for app updates",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Scan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        // Section 1: Available Updates & Update All (shown only if multiple updates available)
+        // Section 1: Available Updates
         item {
             MyAppsSectionHeader(
                 icon = Icons.Default.SystemUpdate,
                 iconTint = cs.tertiary,
-                title = "Available Updates",
+                title = "Updates",
                 count = updatesAvailableApps.size,
                 trailingContent = if (updatesAvailableApps.size > 1) {
                     {
                         Button(
                             onClick = { onUpdateAllClick(context, updatesAvailableApps) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
-                                .height(32.dp)
+                                .height(48.dp)
                                 .testTag("update_all_apps_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Update All (${updatesAvailableApps.size})",
-                                fontSize = 11.5.sp,
+                                text = "Update All",
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -2359,13 +2319,29 @@ fun MyAppsScreen(
 
         if (updatesAvailableApps.isEmpty()) {
             item {
-                MyAppsCompactEmptyCard(
-                    icon = Icons.Default.CheckCircle,
-                    iconTint = cs.primary,
-                    borderColor = cs.primary.copy(alpha = 0.26f),
-                    title = "All Apps Up to Date",
-                    subtitle = "All installed Zayaan Apps packages are running the latest release."
-                )
+                Surface(
+                    color = cs.surfaceVariant.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "All apps up to date",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
             }
         } else {
             items(updatesAvailableApps, key = { "upd_${it.appId}" }) { app ->
@@ -2381,11 +2357,11 @@ fun MyAppsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MyAppsThumbnailIcon(app = app, size = 42.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        MyAppsThumbnailIcon(app = app, size = 44.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -2397,103 +2373,55 @@ fun MyAppsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Update,
-                                    contentDescription = null,
-                                    tint = cs.tertiary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "v${status?.installedVersionName} (${status?.installedVersionCode}) → v${app.versionName} (${app.versionCode})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = cs.tertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "v${status?.installedVersionName} → v${app.versionName}",
+                                fontSize = 12.sp,
+                                color = cs.tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
                             onClick = { onUpdateOrDownloadClick(app) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            modifier = Modifier.height(32.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Update", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Update", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
 
-        // Section 2: Download Manager & Local Cache
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("download_manager_card"),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.28f)),
-                colors = CardDefaults.cardColors(containerColor = cs.surface)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        // Section 2: Active Downloads & Cached APKs (shown only when non-empty)
+        if (activeEntries.isNotEmpty() || downloadedApkFiles.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("download_manager_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.2f)),
+                    colors = CardDefaults.cardColors(containerColor = cs.surface)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            color = cs.primaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.25f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CloudDownload,
-                                contentDescription = null,
-                                tint = cs.onPrimaryContainer,
-                                modifier = Modifier
-                                    .padding(6.dp)
-                                    .size(16.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "APK Download Manager & Cache",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Live transfers, retries & cached APK installers",
-                                fontSize = 11.sp,
-                                color = cs.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                        Text(
+                            text = "Downloads & Cached APKs",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
 
-                    val activeEntries = downloadStates.entries.filter { it.value !is DownloadState.Idle }
-                    if (activeEntries.isNotEmpty()) {
                         activeEntries.forEach { (appId, state) ->
                             val matchedApp = allApps.firstOrNull { (it.appId.ifBlank { it.docId }) == appId }
                             val displayTitle = matchedApp?.appName ?: appId
                             Surface(
-                                color = cs.surfaceVariant.copy(alpha = 0.42f),
+                                color = cs.surfaceVariant.copy(alpha = 0.4f),
                                 shape = RoundedCornerShape(11.dp),
-                                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.24f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -2508,21 +2436,18 @@ fun MyAppsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "$displayTitle (${state.progressPercent}%)",
+                                                    text = "$displayTitle · ${state.progressPercent}%",
                                                     fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(26.dp)
-                                                        .clip(RoundedCornerShape(7.dp))
-                                                        .clickable { onCancelDownload(appId) },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
+                                                IconButton(onClick = { onCancelDownload(appId) }) {
                                                     Icon(
                                                         imageVector = Icons.Default.Close,
                                                         contentDescription = "Cancel download",
-                                                        modifier = Modifier.size(15.dp)
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                             }
@@ -2542,7 +2467,7 @@ fun MyAppsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "$displayTitle — Paused (${state.progressPercent}%)",
+                                                    text = "$displayTitle · Paused (${state.progressPercent}%)",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     modifier = Modifier.weight(1f)
@@ -2550,11 +2475,11 @@ fun MyAppsScreen(
                                                 if (matchedApp != null) {
                                                     FilledTonalButton(
                                                         onClick = { onUpdateOrDownloadClick(matchedApp) },
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.height(30.dp)
+                                                        modifier = Modifier.height(48.dp)
                                                     ) {
-                                                        Text("Resume", fontSize = 11.sp)
+                                                        Text("Resume", fontSize = 12.sp)
                                                     }
                                                 }
                                             }
@@ -2568,7 +2493,7 @@ fun MyAppsScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = "$displayTitle — Failed",
+                                                        text = "$displayTitle · Failed",
                                                         fontSize = 12.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = cs.error
@@ -2585,11 +2510,11 @@ fun MyAppsScreen(
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                     Button(
                                                         onClick = { onUpdateOrDownloadClick(matchedApp) },
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                         shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.height(30.dp)
+                                                        modifier = Modifier.height(48.dp)
                                                     ) {
-                                                        Text("Retry", fontSize = 11.sp)
+                                                        Text("Retry", fontSize = 12.sp)
                                                     }
                                                 }
                                             }
@@ -2601,30 +2526,21 @@ fun MyAppsScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = "$displayTitle — Ready to Install",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = cs.secondary
-                                                    )
-                                                    if (state.computedSha256.isNotBlank()) {
-                                                        Text(
-                                                            text = "SHA-256: ${state.computedSha256.take(16)}...",
-                                                            fontSize = 10.5.sp,
-                                                            fontFamily = FontFamily.Monospace,
-                                                            color = cs.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
+                                                Text(
+                                                    text = "$displayTitle · Ready",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = cs.secondary,
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Button(
                                                     onClick = { onInstallCachedApk(context, state.apkFilePath) },
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                     shape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.height(30.dp)
+                                                    modifier = Modifier.height(48.dp)
                                                 ) {
-                                                    Text("Install", fontSize = 11.sp)
+                                                    Text("Install", fontSize = 12.sp)
                                                 }
                                             }
                                         }
@@ -2634,84 +2550,66 @@ fun MyAppsScreen(
                                 }
                             }
                         }
-                    }
 
-                    if (downloadedApkFiles.isNotEmpty()) {
-                        HorizontalDivider(color = cs.outline.copy(alpha = 0.20f))
-                        Text(
-                            text = "Cached APK Packages (${downloadedApkFiles.size})",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.primary
-                        )
-                        downloadedApkFiles.forEach { file ->
-                            val sizeMb = String.format(Locale.US, "%.2f MB", file.length().toDouble() / (1024.0 * 1024.0))
-                            Surface(
-                                color = cs.surfaceVariant.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.22f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        if (downloadedApkFiles.isNotEmpty()) {
+                            if (activeEntries.isNotEmpty()) {
+                                HorizontalDivider(color = cs.outline.copy(alpha = 0.16f))
+                            }
+                            downloadedApkFiles.forEach { file ->
+                                val sizeMb = String.format(Locale.US, "%.1f MB", file.length().toDouble() / (1024.0 * 1024.0))
+                                Surface(
+                                    color = cs.surfaceVariant.copy(alpha = 0.35f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.SdStorage,
-                                            contentDescription = null,
-                                            tint = cs.secondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = file.name,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = sizeMb,
-                                                fontSize = 10.5.sp,
-                                                color = cs.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = { onInstallCachedApk(context, file.absolutePath) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.height(30.dp)
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text("Install", fontSize = 11.sp)
+                                            Icon(
+                                                imageVector = Icons.Default.SdStorage,
+                                                contentDescription = null,
+                                                tint = cs.secondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = file.name,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = sizeMb,
+                                                    fontSize = 11.sp,
+                                                    color = cs.onSurfaceVariant
+                                                )
+                                            }
                                         }
-                                        Surface(
-                                            color = cs.errorContainer.copy(alpha = 0.55f),
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = BorderStroke(1.dp, cs.error.copy(alpha = 0.25f)),
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable { onDeleteCachedApk(file.absolutePath) }
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            FilledTonalButton(
+                                                onClick = { onInstallCachedApk(context, file.absolutePath) },
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
+                                                Text("Install", fontSize = 12.sp)
+                                            }
+                                            IconButton(onClick = { onDeleteCachedApk(file.absolutePath) }) {
                                                 Icon(
                                                     imageVector = Icons.Default.Delete,
                                                     contentDescription = "Delete cached APK",
                                                     tint = cs.error,
-                                                    modifier = Modifier.size(15.dp)
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
                                         }
@@ -2719,68 +2617,49 @@ fun MyAppsScreen(
                                 }
                             }
                         }
-                    } else if (activeEntries.isEmpty()) {
-                        Surface(
-                            color = cs.surfaceVariant.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(11.dp),
-                            border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.20f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "No active or cached APK downloads. Installed APKs are automatically cleaned up.",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    color = cs.onSurfaceVariant
-                                )
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // Section 3: Side-by-Side Application Comparison
-        item {
-            AppComparisonSectionCard(
-                comparedApps = comparedApps,
-                installedStatuses = installedStatuses,
-                onSelectApp = onAppClick,
-                onRemoveFromCompare = onRemoveFromCompare,
-                onClearAll = onClearComparison,
-                onDownloadOrUpdate = onUpdateOrDownloadClick
-            )
+        // Section 3: Comparison (only when non-empty)
+        if (comparedApps.isNotEmpty()) {
+            item {
+                AppComparisonSectionCard(
+                    comparedApps = comparedApps,
+                    installedStatuses = installedStatuses,
+                    onSelectApp = onAppClick,
+                    onRemoveFromCompare = onRemoveFromCompare,
+                    onClearAll = onClearComparison,
+                    onDownloadOrUpdate = onUpdateOrDownloadClick
+                )
+            }
         }
 
-        // Section 4: Installed Packages on This Device
+        // Section 4: Installed Apps
         item {
             MyAppsSectionHeader(
                 icon = Icons.Default.PhoneAndroid,
                 iconTint = cs.primary,
-                title = "Installed on This Device",
+                title = "Installed",
                 count = installedApps.size
             )
         }
 
         if (installedApps.isEmpty()) {
             item {
-                MyAppsCompactEmptyCard(
-                    icon = Icons.Default.PhoneAndroid,
-                    iconTint = cs.onSurfaceVariant,
-                    borderColor = cs.outline.copy(alpha = 0.24f),
-                    title = "No Store Apps Installed Yet",
-                    subtitle = "Download any verified APK from the Store tab to track and open it here."
-                )
+                Surface(
+                    color = cs.surfaceVariant.copy(alpha = 0.35f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No store apps installed yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                }
             }
         } else {
             items(installedApps, key = { "inst_${it.appId}" }) { app ->
@@ -2790,43 +2669,31 @@ fun MyAppsScreen(
                         .fillMaxWidth()
                         .clickable { onAppClick(app) },
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.26f)),
+                    border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.2f)),
                     colors = CardDefaults.cardColors(containerColor = cs.surface)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 11.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MyAppsThumbnailIcon(app = app, size = 42.dp)
-                        Spacer(modifier = Modifier.width(10.dp))
+                        MyAppsThumbnailIcon(app = app, size = 44.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = app.appName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = "Installed",
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
                             Text(
-                                text = "${app.packageName} • v${status?.installedVersionName ?: app.versionName}",
-                                fontSize = 11.sp,
+                                text = app.appName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "v${status?.installedVersionName ?: app.versionName}",
+                                fontSize = 12.sp,
                                 color = cs.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2835,45 +2702,27 @@ fun MyAppsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         OutlinedButton(
                             onClick = { onOpenInstalledApp(context, app.packageName) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.42f)),
-                            modifier = Modifier.height(32.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Open", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Open", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
         }
 
-        // Section 5: Personal Library — Favorite Apps
-        item {
-            MyAppsSectionHeader(
-                icon = Icons.Default.Favorite,
-                iconTint = cs.secondary,
-                title = "Favorite Apps",
-                count = favoriteApps.size
-            )
-        }
-
-        if (favoriteApps.isEmpty()) {
+        // Section 5: Favorites (only when non-empty)
+        if (favoriteApps.isNotEmpty()) {
             item {
-                MyAppsCompactEmptyCard(
-                    icon = Icons.Default.FavoriteBorder,
+                MyAppsSectionHeader(
+                    icon = Icons.Default.Favorite,
                     iconTint = cs.secondary,
-                    borderColor = cs.outline.copy(alpha = 0.24f),
-                    title = "No Favorites Yet",
-                    subtitle = "Tap the heart icon on any app details screen to save favorites across Android & Web."
+                    title = "Favorites",
+                    count = favoriteApps.size
                 )
             }
-        } else {
             items(favoriteApps, key = { "fav_${it.appId}" }) { app ->
                 MyAppsCompactRowCard(
                     app = app,
@@ -2883,27 +2732,16 @@ fun MyAppsScreen(
             }
         }
 
-        // Section 6: Personal Library — Saved / Wishlist Apps
-        item {
-            MyAppsSectionHeader(
-                icon = Icons.Default.Bookmark,
-                iconTint = cs.tertiary,
-                title = "Wishlist / Saved Apps",
-                count = bookmarkedApps.size
-            )
-        }
-
-        if (bookmarkedApps.isEmpty()) {
+        // Section 6: Saved / Wishlist (only when non-empty)
+        if (bookmarkedApps.isNotEmpty()) {
             item {
-                MyAppsCompactEmptyCard(
-                    icon = Icons.Default.BookmarkBorder,
+                MyAppsSectionHeader(
+                    icon = Icons.Default.Bookmark,
                     iconTint = cs.tertiary,
-                    borderColor = cs.outline.copy(alpha = 0.24f),
-                    title = "Wishlist Empty",
-                    subtitle = "Tap the bookmark icon on any app details page to save it for later."
+                    title = "Saved",
+                    count = bookmarkedApps.size
                 )
             }
-        } else {
             items(bookmarkedApps, key = { "bm_${it.appId}" }) { app ->
                 MyAppsCompactRowCard(
                     app = app,
@@ -2913,27 +2751,16 @@ fun MyAppsScreen(
             }
         }
 
-        // Section 7: Personal Library — Previously Downloaded History
-        item {
-            MyAppsSectionHeader(
-                icon = Icons.Default.History,
-                iconTint = cs.primary,
-                title = "Previously Downloaded History",
-                count = previouslyDownloadedApps.size
-            )
-        }
-
-        if (previouslyDownloadedApps.isEmpty()) {
+        // Section 7: Download History (only when non-empty)
+        if (previouslyDownloadedApps.isNotEmpty()) {
             item {
-                MyAppsCompactEmptyCard(
+                MyAppsSectionHeader(
                     icon = Icons.Default.History,
-                    iconTint = cs.onSurfaceVariant,
-                    borderColor = cs.outline.copy(alpha = 0.24f),
-                    title = "No Download History",
-                    subtitle = "Apps you download are automatically synced to your cloud library."
+                    iconTint = cs.primary,
+                    title = "History",
+                    count = previouslyDownloadedApps.size
                 )
             }
-        } else {
             items(previouslyDownloadedApps, key = { "dl_hist_${it.appId}" }) { app ->
                 MyAppsCompactRowCard(
                     app = app,

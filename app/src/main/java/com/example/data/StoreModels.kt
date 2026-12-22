@@ -312,6 +312,25 @@ data class ApkArchiveVerificationInfo(
     val signatureMatchesInstalled: Boolean
 )
 
+data class GitHubApkAsset(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long = 0L,
+    val sizeFormatted: String = "",
+    val sha256Digest: String = ""
+)
+
+data class InspectedApkDetails(
+    val packageName: String,
+    val appLabel: String,
+    val versionName: String,
+    val versionCode: Long,
+    val sizeBytes: Long,
+    val sizeFormatted: String,
+    val sha256: String,
+    val minSdkVersion: Int = 0
+)
+
 data class ResolvedGitHubReleaseAsset(
     val owner: String,
     val repo: String,
@@ -324,7 +343,16 @@ data class ResolvedGitHubReleaseAsset(
     val releaseHtmlUrl: String,
     val sha256Checksum: String = "",
     val packageName: String = "",
-    val iconUrl: String = ""
+    val iconUrl: String = "",
+    val sizeBytes: Long = 0L,
+    val apkAssets: List<GitHubApkAsset> = emptyList(),
+    val repoName: String = "",
+    val repoDescription: String = "",
+    val homepageUrl: String = "",
+    val defaultBranch: String = "main",
+    val suggestedCategory: String = "",
+    val ownerAvatarUrl: String = "",
+    val packageNameSource: String = ""
 )
 
 data class InstalledAppStatus(

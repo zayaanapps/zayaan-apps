@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -137,7 +138,7 @@ enum class ZayaanTab(val label: String, val icon: ImageVector, val testTag: Stri
     STORE("Store", Icons.Default.Shop, "nav_tab_store"),
     MY_APPS("My Apps", Icons.Default.Apps, "nav_tab_my_apps"),
     ADMIN("Admin", Icons.Default.AdminPanelSettings, "nav_tab_admin"),
-    WEB_DEVOPS("Web & DevOps", Icons.Default.Public, "nav_tab_web_devops")
+    WEB_DEVOPS("Settings", Icons.Default.Settings, "nav_tab_web_devops")
 }
 
 @Composable
@@ -462,7 +463,10 @@ fun AuthenticatedStoreShell(
                                     ) {
                                         Text("Update")
                                     }
-                                    IconButton(onClick = { selfUpdateDismissed = true }) {
+                                    IconButton(onClick = {
+                                        prefs.edit().putLong("dismissed_store_version_code", selfUpdate.versionCode).apply()
+                                        selfUpdateDismissed = true
+                                    }) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = "Dismiss self-update prompt"
@@ -601,6 +605,7 @@ fun AuthenticatedStoreShell(
                                             notifications = notifications,
                                             customCollections = collections,
                                             installedStatuses = installedStatuses,
+                                            downloadStates = downloadStates,
                                             onSearchQueryChange = { viewModel.updateSearchQuery(it) },
                                             onSearchSubmit = { viewModel.submitSearchQuery(it) },
                                             onClearSearchHistory = { viewModel.clearSearchHistory() },
@@ -613,6 +618,40 @@ fun AuthenticatedStoreShell(
                                                 selectedAppIdForDetail = id
                                                 viewModel.recordRecentlyViewedApp(id)
                                             },
+                                            onQuickActionClick = { app ->
+                                                val id = app.appId.ifBlank { app.docId }
+                                                val dState = downloadStates[id] ?: DownloadState.Idle
+                                                val iStatus = installedStatuses[app.packageName]
+                                                when (dState) {
+                                                    is DownloadState.Downloading -> viewModel.cancelActiveDownload(id)
+                                                    is DownloadState.ReadyToInstall -> viewModel.installDownloadedApk(
+                                                        context = context,
+                                                        apkFilePath = dState.apkFilePath,
+                                                        appId = id,
+                                                        appName = app.appName
+                                                    )
+                                                    is DownloadState.Paused, is DownloadState.Failed -> {
+                                                        viewModel.downloadLatestGitHubReleaseApk(app, context)
+                                                    }
+                                                    else -> {
+                                                        if (iStatus?.isInstalled == true && !iStatus.updateAvailable) {
+                                                            if (app.packageName.trim() == context.packageName) {
+                                                                Toast.makeText(context, "Zayaan Apps Store is open", Toast.LENGTH_SHORT).show()
+                                                            } else {
+                                                                viewModel.openInstalledApp(context, app.packageName)
+                                                            }
+                                                        } else {
+                                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                                !viewModel.isNotificationPermissionGranted()
+                                                            ) {
+                                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                            }
+                                                            viewModel.downloadLatestGitHubReleaseApk(app, context)
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onCancelDownload = { viewModel.cancelActiveDownload(it) },
                                             onSeedDefaultCatalog = { viewModel.seedCatalogNow() }
                                         )
                                     }
