@@ -127,7 +127,6 @@ class StoreRepository(
                     val pref = UserPreference(
                         userId = snapshot.getString("userId") ?: userId,
                         email = snapshot.getString("email") ?: "",
-                        darkMode = snapshot.getBoolean("darkMode") ?: true,
                         themeMode = snapshot.getString("themeMode") ?: "SYSTEM",
                         notifyUpdates = snapshot.getBoolean("notifyUpdates") ?: true,
                         bookmarkedAppIds = bookmarked,
@@ -146,7 +145,6 @@ class StoreRepository(
 
     suspend fun saveUserPreferences(
         userId: String,
-        darkMode: Boolean,
         notifyUpdates: Boolean,
         bookmarkedAppIds: List<String>,
         favoriteAppIds: List<String> = emptyList(),
@@ -162,7 +160,6 @@ class StoreRepository(
         val payload = hashMapOf<String, Any>(
             "userId" to userId,
             "email" to email.trim().take(200),
-            "darkMode" to darkMode,
             "themeMode" to cleanTheme,
             "notifyUpdates" to notifyUpdates,
             "bookmarkedAppIds" to bookmarkedAppIds.distinct().take(50),
@@ -176,6 +173,9 @@ class StoreRepository(
             payload["createdAt"] = FieldValue.serverTimestamp()
             docRef.set(payload).await()
         } else {
+            if (snap.contains("darkMode")) {
+                payload["darkMode"] = FieldValue.delete()
+            }
             docRef.set(payload, SetOptions.merge()).await()
         }
         Unit
@@ -578,45 +578,55 @@ class StoreRepository(
                 .ifBlank { "app-${System.currentTimeMillis()}" }
         }.replace(Regex("[^a-zA-Z0-9_\\-]"), "-").take(100)
         val docRef = db.collection("apps").document(slug)
-        val payload = hashMapOf<String, Any>(
-            "appId" to slug,
-            "appName" to app.appName.trim().take(80).ifBlank { slug },
-            "packageName" to app.packageName.trim().take(150),
-            "category" to if (app.category in STORE_CATEGORIES) app.category else "Other",
-            "developerName" to app.developerName.trim().take(80),
-            "shortDescription" to app.shortDescription.trim().take(200),
-            "description" to app.description.trim().take(4000),
-            "iconUrl" to app.iconUrl.trim().take(1000),
-            "screenshots" to app.screenshots.map { it.trim() }.filter { it.isNotEmpty() }.take(10),
-            "versionName" to app.versionName.trim().take(40),
-            "versionCode" to app.versionCode.coerceIn(1L, 2_000_000_000L),
-            "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000),
-            "apkFileSize" to app.apkFileSize.trim().take(40),
-            "releaseNotes" to app.releaseNotes.trim().take(2000),
-            "featured" to app.featured,
-            "editorsChoice" to app.editorsChoice,
-            "essential" to app.essential,
-            "published" to app.published,
-            "downloadCount" to app.downloadCount.coerceAtLeast(0L),
-            "ratingSum" to app.ratingSum.coerceAtLeast(0L),
-            "reviewCount" to app.reviewCount.coerceAtLeast(0L),
-            "sha256Checksum" to app.sha256Checksum.trim().take(128),
-            "minAndroidSdk" to app.minAndroidSdk.coerceIn(21L, 40L),
-            "targetAndroidSdk" to app.targetAndroidSdk.coerceIn(21L, 40L),
-            "architecture" to app.architecture.trim().take(80),
-            "permissionsList" to app.permissionsList.map { it.trim() }.filter { it.isNotEmpty() }.take(15),
-            "privacyPolicyUrl" to app.privacyPolicyUrl.trim().take(500),
-            "websiteUrl" to app.websiteUrl.trim().take(500),
-            "supportEmail" to app.supportEmail.trim().take(150),
-            "githubRepoUrl" to app.githubRepoUrl.trim().take(500),
-            "promoVideoUrl" to app.promoVideoUrl.trim().take(500),
-            "offlineCapable" to app.offlineCapable,
-            "pageViews" to app.pageViews.coerceAtLeast(0L),
-            "authorUid" to authorUid,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        docRef.set(payload).await()
+        val existingSnap = runCatching { docRef.get().await() }.getOrNull()
+        if (existingSnap != null && existingSnap.exists()) {
+            val updates = hashMapOf<String, Any>(
+                "appName" to app.appName.trim().take(80).ifBlank { slug },
+                "packageName" to app.packageName.trim().take(150),
+                "category" to if (app.category in STORE_CATEGORIES) app.category else "Other",
+                "developerName" to app.developerName.trim().take(80),
+                "description" to app.description.trim().take(4000),
+                "iconUrl" to app.iconUrl.trim().take(1000),
+                "versionName" to app.versionName.trim().take(40),
+                "versionCode" to app.versionCode.coerceIn(1L, 2_000_000_000L),
+                "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000),
+                "apkFileSize" to app.apkFileSize.trim().take(40),
+                "releaseNotes" to app.releaseNotes.trim().take(2000),
+                "featured" to app.featured,
+                "published" to app.published,
+                "sha256Checksum" to app.sha256Checksum.trim().take(128),
+                "githubRepoUrl" to app.githubRepoUrl.trim().take(500),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            DEPRECATED_APP_FIELDS.forEach { key -> updates[key] = FieldValue.delete() }
+            docRef.update(updates).await()
+        } else {
+            val payload = hashMapOf<String, Any>(
+                "appId" to slug,
+                "appName" to app.appName.trim().take(80).ifBlank { slug },
+                "packageName" to app.packageName.trim().take(150),
+                "category" to if (app.category in STORE_CATEGORIES) app.category else "Other",
+                "developerName" to app.developerName.trim().take(80),
+                "description" to app.description.trim().take(4000),
+                "iconUrl" to app.iconUrl.trim().take(1000),
+                "versionName" to app.versionName.trim().take(40),
+                "versionCode" to app.versionCode.coerceIn(1L, 2_000_000_000L),
+                "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000),
+                "apkFileSize" to app.apkFileSize.trim().take(40),
+                "releaseNotes" to app.releaseNotes.trim().take(2000),
+                "featured" to app.featured,
+                "published" to app.published,
+                "downloadCount" to app.downloadCount.coerceAtLeast(0L),
+                "ratingSum" to app.ratingSum.coerceAtLeast(0L),
+                "reviewCount" to app.reviewCount.coerceAtLeast(0L),
+                "sha256Checksum" to app.sha256Checksum.trim().take(128),
+                "githubRepoUrl" to app.githubRepoUrl.trim().take(500),
+                "authorUid" to authorUid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+        }
 
         // Automatically record release entry in /version_history
         try {
@@ -642,38 +652,26 @@ class StoreRepository(
         val docId = app.docId.ifBlank { app.appId }
         require(docId.isNotBlank()) { "Document ID cannot be blank when updating an app." }
         val docRef = db.collection("apps").document(docId)
-        val updates = mapOf<String, Any>(
+        val updates = hashMapOf<String, Any>(
             "appName" to app.appName.trim().take(80),
             "packageName" to app.packageName.trim().take(150),
             "category" to if (app.category in STORE_CATEGORIES) app.category else "Other",
             "developerName" to app.developerName.trim().take(80),
-            "shortDescription" to app.shortDescription.trim().take(200),
             "description" to app.description.trim().take(4000),
             "iconUrl" to app.iconUrl.trim().take(1000),
-            "screenshots" to app.screenshots.map { it.trim() }.filter { it.isNotEmpty() }.take(10),
             "versionName" to app.versionName.trim().take(40),
             "versionCode" to app.versionCode.coerceIn(1L, 2_000_000_000L),
             "apkDownloadUrl" to app.apkDownloadUrl.trim().take(1000),
             "apkFileSize" to app.apkFileSize.trim().take(40),
             "releaseNotes" to app.releaseNotes.trim().take(2000),
             "featured" to app.featured,
-            "editorsChoice" to app.editorsChoice,
-            "essential" to app.essential,
             "published" to app.published,
             "downloadCount" to app.downloadCount.coerceAtLeast(0L),
             "sha256Checksum" to app.sha256Checksum.trim().take(128),
-            "minAndroidSdk" to app.minAndroidSdk.coerceIn(21L, 40L),
-            "targetAndroidSdk" to app.targetAndroidSdk.coerceIn(21L, 40L),
-            "architecture" to app.architecture.trim().take(80),
-            "permissionsList" to app.permissionsList.map { it.trim() }.filter { it.isNotEmpty() }.take(15),
-            "privacyPolicyUrl" to app.privacyPolicyUrl.trim().take(500),
-            "websiteUrl" to app.websiteUrl.trim().take(500),
-            "supportEmail" to app.supportEmail.trim().take(150),
             "githubRepoUrl" to app.githubRepoUrl.trim().take(500),
-            "promoVideoUrl" to app.promoVideoUrl.trim().take(500),
-            "offlineCapable" to app.offlineCapable,
             "updatedAt" to FieldValue.serverTimestamp()
         )
+        DEPRECATED_APP_FIELDS.forEach { key -> updates[key] = FieldValue.delete() }
         docRef.update(updates).await()
 
         if (actorUid.isNotBlank()) {
@@ -709,19 +707,6 @@ class StoreRepository(
         docRef.update(
             mapOf(
                 "downloadCount" to (currentCount + 1L),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-    }
-
-    /**
-     * Increments `pageViews` by +1 when a user inspects an application's details page.
-     */
-    suspend fun incrementPageViewCount(docId: String, currentViews: Long): Result<Unit> = runCatching {
-        if (docId.isBlank()) return@runCatching
-        db.collection("apps").document(docId).update(
-            mapOf(
-                "pageViews" to (currentViews + 1L),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
@@ -884,8 +869,6 @@ class StoreRepository(
                         apkFileSize = doc.getString("apkFileSize") ?: "",
                         sha256Checksum = doc.getString("sha256Checksum") ?: "",
                         releaseNotes = doc.getString("releaseNotes") ?: "",
-                        privacyPolicyUrl = doc.getString("privacyPolicyUrl") ?: "",
-                        supportEmail = doc.getString("supportEmail") ?: "",
                         status = doc.getString("status") ?: "PENDING",
                         reviewNote = doc.getString("reviewNote") ?: "",
                         submitterUid = doc.getString("submitterUid") ?: "",
@@ -924,8 +907,6 @@ class StoreRepository(
             "apkFileSize" to submission.apkFileSize.trim().take(40),
             "sha256Checksum" to submission.sha256Checksum.trim().take(128),
             "releaseNotes" to submission.releaseNotes.trim().take(2000),
-            "privacyPolicyUrl" to submission.privacyPolicyUrl.trim().take(500),
-            "supportEmail" to submission.supportEmail.trim().take(150),
             "status" to "PENDING",
             "reviewNote" to "",
             "submitterUid" to submitterUid,
@@ -968,15 +949,12 @@ class StoreRepository(
                 category = submission.category,
                 developerName = submission.developerName,
                 description = submission.description,
-                shortDescription = submission.description.lineSequence().firstOrNull()?.take(160) ?: "",
                 versionName = submission.versionName,
                 versionCode = submission.versionCode,
                 apkDownloadUrl = submission.apkDownloadUrl,
                 apkFileSize = submission.apkFileSize,
                 sha256Checksum = submission.sha256Checksum,
                 releaseNotes = submission.releaseNotes,
-                privacyPolicyUrl = submission.privacyPolicyUrl,
-                supportEmail = submission.supportEmail,
                 published = true,
                 featured = false
             )
@@ -1306,7 +1284,41 @@ class StoreRepository(
         deletedCount
     }
 
+    /**
+     * Removes deprecated/unnecessary fields from existing `/apps/{appId}` documents
+     * so documents stored in Firebase Console stay clean and minimal.
+     */
+    suspend fun stripDeprecatedAppFields(): Result<Int> = runCatching {
+        val snap = db.collection("apps").get().await()
+        var cleanedDocs = 0
+        for (doc in snap.documents) {
+            val presentDeprecated = DEPRECATED_APP_FIELDS.filter { doc.contains(it) }
+            if (presentDeprecated.isEmpty()) continue
+            val deletes = hashMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+            presentDeprecated.forEach { field -> deletes[field] = FieldValue.delete() }
+            runCatching { doc.reference.update(deletes).await() }.onSuccess { cleanedDocs++ }
+        }
+        cleanedDocs
+    }
+
     companion object {
+        val DEPRECATED_APP_FIELDS: List<String> = listOf(
+            "shortDescription",
+            "screenshots",
+            "editorsChoice",
+            "essential",
+            "minAndroidSdk",
+            "targetAndroidSdk",
+            "architecture",
+            "permissionsList",
+            "privacyPolicyUrl",
+            "websiteUrl",
+            "supportEmail",
+            "promoVideoUrl",
+            "offlineCapable",
+            "pageViews"
+        )
+
         val LEGACY_DEMO_APP_IDS: Set<String> = setOf(
             "zayaan-apps-store",
             "zayaan-ai-studio",
@@ -1319,15 +1331,11 @@ class StoreRepository(
         )
 
         fun officialDefaultCategories(): List<StoreCategory> = listOf(
-            StoreCategory("games", "Games", "Arcade, action, puzzle, and high-FPS Android gaming experiences.", 1),
-            StoreCategory("tools", "Tools", "Essential system tools, package managers, and developer utilities.", 2),
-            StoreCategory("ai-apps", "AI Apps", "Intelligent assistants, generative tools, and smart productivity workflows.", 3),
-            StoreCategory("productivity", "Productivity", "Focus timers, note organizers, and workflow boosters.", 4),
-            StoreCategory("utilities", "Utilities", "File managers, network analyzers, and device optimization apps.", 5),
-            StoreCategory("education", "Education", "Interactive coding labs, tutorials, and learning companions.", 6),
-            StoreCategory("entertainment", "Entertainment", "Media players, streaming companions, and creative audio/video apps.", 7),
-            StoreCategory("business", "Business", "Invoicing, ledger tools, and mobile office suites.", 8),
-            StoreCategory("social-communication", "Social & Communication", "Community forums, developer channels, and messaging tools.", 9)
+            StoreCategory("tools", "Tools", "System tools, package managers, and developer utilities.", 1),
+            StoreCategory("ai-apps", "AI Apps", "Intelligent assistants and AI-powered tools.", 2),
+            StoreCategory("productivity", "Productivity", "Focus timers, notes, and workflow boosters.", 3),
+            StoreCategory("games", "Games", "Arcade, action, and puzzle Android games.", 4),
+            StoreCategory("other", "Other", "General Android applications.", 5)
         )
 
         fun officialStarterApps(): List<StoreApp> = emptyList()
@@ -1361,38 +1369,19 @@ private fun DocumentSnapshot.toStoreAppOrNull(): StoreApp? {
     val category = getString("category") ?: "Other"
     val developerName = getString("developerName") ?: ""
     val description = getString("description") ?: ""
-    val shortDescription = getString("shortDescription")?.takeIf { it.isNotBlank() }
-        ?: description.lineSequence().firstOrNull()?.take(140)
-        ?: ""
     val iconUrl = getString("iconUrl") ?: ""
-    @Suppress("UNCHECKED_CAST")
-    val screenshots = (get("screenshots") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
-    @Suppress("UNCHECKED_CAST")
-    val permissionsList = (get("permissionsList") as? List<*>)?.mapNotNull { it as? String }
-        ?: emptyList()
     val versionName = getString("versionName") ?: ""
     val versionCode = getLong("versionCode") ?: 1L
     val apkDownloadUrl = getString("apkDownloadUrl") ?: ""
     val apkFileSize = getString("apkFileSize") ?: ""
     val releaseNotes = getString("releaseNotes") ?: ""
     val featured = getBoolean("featured") ?: false
-    val editorsChoice = getBoolean("editorsChoice") ?: featured
-    val essential = getBoolean("essential") ?: false
     val published = getBoolean("published") ?: true
     val downloadCount = getLong("downloadCount") ?: 0L
     val ratingSum = getLong("ratingSum") ?: 0L
     val reviewCount = getLong("reviewCount") ?: 0L
     val sha256Checksum = getString("sha256Checksum") ?: ""
-    val minAndroidSdk = getLong("minAndroidSdk") ?: 24L
-    val targetAndroidSdk = getLong("targetAndroidSdk") ?: 35L
-    val architecture = getString("architecture") ?: ""
-    val privacyPolicyUrl = getString("privacyPolicyUrl") ?: ""
-    val websiteUrl = getString("websiteUrl") ?: ""
-    val supportEmail = getString("supportEmail") ?: "zayaanapps@gmail.com"
     val githubRepoUrl = getString("githubRepoUrl") ?: ""
-    val promoVideoUrl = getString("promoVideoUrl") ?: ""
-    val offlineCapable = getBoolean("offlineCapable") ?: true
-    val pageViews = getLong("pageViews") ?: 0L
     val authorUid = getString("authorUid") ?: ""
     val createdAtMillis = getTimestamp("createdAt")?.toDate()?.time ?: 0L
     val updatedAtMillis = getTimestamp("updatedAt")?.toDate()?.time ?: 0L
@@ -1404,34 +1393,20 @@ private fun DocumentSnapshot.toStoreAppOrNull(): StoreApp? {
         packageName = packageName,
         category = category,
         developerName = developerName,
-        shortDescription = shortDescription,
         description = description,
         iconUrl = iconUrl,
-        screenshots = screenshots,
         versionName = versionName,
         versionCode = versionCode,
         apkDownloadUrl = apkDownloadUrl,
         apkFileSize = apkFileSize,
         releaseNotes = releaseNotes,
         featured = featured,
-        editorsChoice = editorsChoice,
-        essential = essential,
         published = published,
         downloadCount = downloadCount,
         ratingSum = ratingSum,
         reviewCount = reviewCount,
         sha256Checksum = sha256Checksum,
-        minAndroidSdk = minAndroidSdk,
-        targetAndroidSdk = targetAndroidSdk,
-        architecture = architecture,
-        permissionsList = permissionsList,
-        privacyPolicyUrl = privacyPolicyUrl,
-        websiteUrl = websiteUrl,
-        supportEmail = supportEmail,
         githubRepoUrl = githubRepoUrl,
-        promoVideoUrl = promoVideoUrl,
-        offlineCapable = offlineCapable,
-        pageViews = pageViews,
         authorUid = authorUid,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis

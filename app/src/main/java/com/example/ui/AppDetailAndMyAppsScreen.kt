@@ -186,7 +186,7 @@ fun AppDetailScreen(
 
     val recommendedApps = remember(allApps, app) {
         allApps.filter {
-            (it.featured || it.editorsChoice || it.essential) &&
+            it.featured &&
                 (it.appId.ifBlank { it.docId }) != appId
         }.take(6)
     }
@@ -326,10 +326,10 @@ fun AppDetailScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (app.editorsChoice) {
+                                if (app.featured) {
                                     Icon(
                                         imageVector = Icons.Default.Verified,
-                                        contentDescription = "Editor's Choice",
+                                        contentDescription = "Featured",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -402,7 +402,7 @@ fun AppDetailScreen(
                                         )
                                     }
                                 }
-                                if (app.editorsChoice) {
+                                if (app.featured) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.tertiaryContainer,
                                         shape = RoundedCornerShape(7.dp),
@@ -420,37 +420,10 @@ fun AppDetailScreen(
                                                 modifier = Modifier.size(11.dp)
                                             )
                                             Text(
-                                                text = "Editor's Choice",
+                                                text = "Featured",
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                                if (app.offlineCapable) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        shape = RoundedCornerShape(7.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.OfflineBolt,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(11.dp)
-                                            )
-                                            Text(
-                                                text = "Offline Ready",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 maxLines = 1
                                             )
                                         }
@@ -974,38 +947,7 @@ fun AppDetailScreen(
             }
         }
 
-        // 3. Screenshots Gallery
-        if (app.screenshots.isNotEmpty()) {
-            item {
-                Column {
-                    Text(
-                        text = "Preview Screenshots",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(app.screenshots) { screenshotUrl ->
-                            Card(
-                                modifier = Modifier
-                                    .width(248.dp)
-                                    .height(152.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
-                            ) {
-                                AsyncImage(
-                                    model = screenshotUrl,
-                                    contentDescription = "${app.appName} screenshot",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. What's New / Release Notes & Changelog
+        // 3. What's New / Release Notes & Changelog
         if (app.releaseNotes.isNotBlank()) {
             item {
                 WhatsNewCompactCard(
@@ -1150,22 +1092,6 @@ fun AppDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f))
-                        ) {
-                            Text(
-                                text = "API ${app.minAndroidSdk}+",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
                     }
 
                     Surface(
@@ -1177,63 +1103,16 @@ fun AppDetailScreen(
                         Column {
                             SpecKeyValueRow("Package ID", app.packageName, Icons.Default.Inventory2)
                             SpecRowDivider()
-                            SpecKeyValueRow("Version", "v${app.versionName} (Code ${app.versionCode})", Icons.Default.NewReleases)
-                            SpecRowDivider()
-                            SpecKeyValueRow("APK Size", app.apkFileSize, Icons.Default.SdStorage)
-                            SpecRowDivider()
-                            SpecKeyValueRow("Android OS", "API ${app.minAndroidSdk}+ (Target ${app.targetAndroidSdk})", Icons.Default.PhoneAndroid)
-                            SpecRowDivider()
-                            SpecKeyValueRow("Architecture", app.architecture, Icons.Default.Memory)
+                            SpecKeyValueRow("Version", "${formatDisplayVersion(resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes).versionName)} (Code ${app.versionCode})", Icons.Default.NewReleases)
+                            if (app.apkFileSize.isNotBlank()) {
+                                SpecRowDivider()
+                                SpecKeyValueRow("APK Size", app.apkFileSize, Icons.Default.SdStorage)
+                            }
                             SpecRowDivider()
                             SpecKeyValueRow("Updated / Published", "$formattedUpdatedDate • $formattedPublishedDate", Icons.Default.CalendarToday)
-                            SpecRowDivider()
-                            SpecKeyValueRow(
-                                "Connectivity",
-                                if (app.offlineCapable) "Works Offline" else "Requires Internet",
-                                if (app.offlineCapable) Icons.Default.OfflineBolt else Icons.Default.Wifi
-                            )
                             if (app.sha256Checksum.isNotBlank()) {
                                 SpecRowDivider()
                                 SpecKeyValueRow("SHA-256", "${app.sha256Checksum.take(20)}...", Icons.Default.Fingerprint)
-                            }
-                        }
-                    }
-
-                    if (app.permissionsList.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Declared Permissions (${app.permissionsList.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            app.permissionsList.forEach { perm ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                ) {
-                                    Text(
-                                        text = perm,
-                                        fontSize = 10.5.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
                             }
                         }
                     }
@@ -1279,7 +1158,7 @@ fun AppDetailScreen(
                         Column {
                             SpecKeyValueRow("Developer", app.developerName, Icons.Default.Verified)
                             SpecRowDivider()
-                            SpecKeyValueRow("Support", app.supportEmail, Icons.Default.Email)
+                            SpecKeyValueRow("Support", com.example.data.STORE_SUPPORT_EMAIL, Icons.Default.Email)
                             SpecRowDivider()
                             SpecKeyValueRow("Source", "GitHub Releases APK", Icons.Default.CloudDone)
                         }
@@ -1294,30 +1173,12 @@ fun AppDetailScreen(
                             icon = Icons.Default.Verified,
                             onClick = { showDeveloperProfile.value = true }
                         )
-                        if (app.websiteUrl.isNotBlank()) {
-                            CompactActionChip(
-                                label = "Website",
-                                icon = Icons.Default.Language,
-                                onClick = {
-                                    onOpenBrowserDownload(context, app.copy(apkDownloadUrl = app.websiteUrl))
-                                }
-                            )
-                        }
                         if (app.githubRepoUrl.isNotBlank()) {
                             CompactActionChip(
                                 label = "GitHub Repo",
                                 icon = Icons.Default.Code,
                                 onClick = {
                                     onOpenBrowserDownload(context, app.copy(apkDownloadUrl = app.githubRepoUrl))
-                                }
-                            )
-                        }
-                        if (app.privacyPolicyUrl.isNotBlank()) {
-                            CompactActionChip(
-                                label = "Privacy Policy",
-                                icon = Icons.Default.Policy,
-                                onClick = {
-                                    onOpenBrowserDownload(context, app.copy(apkDownloadUrl = app.privacyPolicyUrl))
                                 }
                             )
                         }
@@ -2191,12 +2052,6 @@ private fun AboutApplicationCompactCard(
                     SpecKeyValueRow("APK Size", app.apkFileSize, Icons.Default.SdStorage)
                     SpecRowDivider()
                     SpecKeyValueRow("Developer", app.developerName, Icons.Default.Storefront)
-                    SpecRowDivider()
-                    SpecKeyValueRow("Android OS", "API ${app.minAndroidSdk}+ (Target ${app.targetAndroidSdk})", Icons.Default.PhoneAndroid)
-                    if (app.architecture.isNotBlank()) {
-                        SpecRowDivider()
-                        SpecKeyValueRow("Architecture", app.architecture, Icons.Default.Memory)
-                    }
                     if (app.sha256Checksum.isNotBlank()) {
                         SpecRowDivider()
                         SpecKeyValueRow("SHA-256", "${app.sha256Checksum.take(20)}...", Icons.Default.Fingerprint)
@@ -2994,10 +2849,10 @@ private fun MyAppsCompactRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (app.editorsChoice) {
+                    if (app.featured) {
                         Icon(
                             imageVector = Icons.Default.Verified,
-                            contentDescription = "Verified",
+                            contentDescription = "Featured",
                             tint = cs.primary,
                             modifier = Modifier.size(13.dp)
                         )

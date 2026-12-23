@@ -1385,12 +1385,8 @@ class AndroidPackageController(private val context: Context) {
         return when {
             listOf("game", "gaming", "arcade", "puzzle", "rpg", "unity").any { haystack.contains(it) } -> "Games"
             listOf("ai", "llm", "gemini", "gpt", "chatbot", "machine-learning", "ml").any { haystack.contains(it) } -> "AI Apps"
-            listOf("education", "learning", "study", "quiz", "course", "dictionary", "quran").any { haystack.contains(it) } -> "Education"
-            listOf("music", "video", "player", "movie", "stream", "podcast", "media", "radio").any { haystack.contains(it) } -> "Entertainment"
-            listOf("productivity", "todo", "task", "note", "calendar", "journal", "habit", "planner").any { haystack.contains(it) } -> "Productivity"
-            listOf("business", "finance", "invoice", "pos", "expense", "budget", "shop", "ecommerce").any { haystack.contains(it) } -> "Business"
-            listOf("chat", "messaging", "social", "community", "forum", "messenger").any { haystack.contains(it) } -> "Social & Communication"
-            listOf("utility", "utilities", "calculator", "converter", "scanner", "flashlight", "clock").any { haystack.contains(it) } -> "Utilities"
+            listOf("productivity", "todo", "task", "note", "calendar", "journal", "habit", "planner", "business", "finance", "invoice", "education", "study", "learning").any { haystack.contains(it) } -> "Productivity"
+            listOf("tool", "tools", "utility", "utilities", "calculator", "converter", "scanner", "flashlight", "clock", "apk", "installer", "developer").any { haystack.contains(it) } -> "Tools"
             else -> "Tools"
         }
     }
@@ -1796,7 +1792,6 @@ class AndroidPackageController(private val context: Context) {
             category = "Tools",
             developerName = "Zayaan Apps Official",
             description = "The official Zayaan Apps Android App Store & Web Distribution client. Discover, download, verify, and update official Zayaan Android applications directly from GitHub Releases with real-time version tracking.",
-            shortDescription = "Official Zayaan Apps Android marketplace & GitHub Releases distribution client.",
             versionName = resolved.tagName,
             versionCode = resolved.versionCode,
             apkDownloadUrl = resolved.browserDownloadUrl,
@@ -1805,8 +1800,6 @@ class AndroidPackageController(private val context: Context) {
             sha256Checksum = resolved.sha256Checksum,
             githubRepoUrl = "https://github.com/${resolved.owner}/${resolved.repo}",
             featured = true,
-            editorsChoice = true,
-            essential = true,
             published = true
         )
     }

@@ -251,7 +251,7 @@ class StoreViewModel(
         _publishedAppsState.value = UiState.Success(emptyList())
         _adminAppsState.value = UiState.Success(emptyList())
         _categoriesState.value = UiState.Success(StoreRepository.officialDefaultCategories())
-        _userPreferencesState.value = UserPreference(userId = currentUserId, darkMode = true, notifyUpdates = true)
+        _userPreferencesState.value = UserPreference(userId = currentUserId, notifyUpdates = true)
         refreshInstalledPackages(emptyList())
     }
 
@@ -452,7 +452,6 @@ class StoreViewModel(
                             syncCurrentPreferences(
                                 pref.copy(
                                     email = currentUserEmail ?: "",
-                                    darkMode = currentMode == AppThemeMode.DARK,
                                     themeMode = currentMode.name
                                 )
                             )
@@ -496,6 +495,7 @@ class StoreViewModel(
             hasPurgedLegacyDemos = true
             viewModelScope.launch {
                 repository.purgeLegacyDemoApps()
+                repository.stripDeprecatedAppFields()
             }
         }
         viewModelScope.launch {
@@ -825,7 +825,6 @@ class StoreViewModel(
         viewModelScope.launch {
             repository.saveUserPreferences(
                 userId = currentUserId,
-                darkMode = updatedPref.darkMode,
                 notifyUpdates = updatedPref.notifyUpdates,
                 bookmarkedAppIds = updatedPref.bookmarkedAppIds,
                 favoriteAppIds = updatedPref.favoriteAppIds,
@@ -870,14 +869,6 @@ class StoreViewModel(
         val currentPref = _userPreferencesState.value ?: UserPreference(userId = currentUserId)
         val updatedRecent = (listOf(appId) + currentPref.recentlyViewedAppIds.filterNot { it == appId }).take(30)
         syncCurrentPreferences(currentPref.copy(recentlyViewedAppIds = updatedRecent))
-
-        val published = (_publishedAppsState.value as? UiState.Success)?.data ?: emptyList()
-        val matchedApp = published.firstOrNull { (it.appId.ifBlank { it.docId }) == appId }
-        if (isAuthenticated && matchedApp != null && matchedApp.published) {
-            viewModelScope.launch {
-                repository.incrementPageViewCount(matchedApp.docId.ifBlank { matchedApp.appId }, matchedApp.pageViews)
-            }
-        }
     }
 
     private fun recordDownloadedAppId(appId: String) {
@@ -1383,7 +1374,6 @@ class StoreViewModel(
         val currentPref = _userPreferencesState.value ?: UserPreference(userId = currentUserId)
         syncCurrentPreferences(
             currentPref.copy(
-                darkMode = mode == AppThemeMode.DARK,
                 themeMode = mode.name,
                 email = currentUserEmail ?: currentPref.email
             )
@@ -1886,54 +1876,6 @@ class StoreViewModel(
                 }
                 .onFailure { e ->
                     _statusBannerMessage.value = "Failed to toggle featured status: ${e.localizedMessage}"
-                }
-        }
-    }
-
-    fun toggleEditorsChoice(app: StoreApp) {
-        if (!isAuthenticated) {
-            val nextChoice = !app.editorsChoice
-            val id = app.appId.ifBlank { app.docId }
-            val updated = ((_adminAppsState.value as? UiState.Success)?.data ?: emptyList())
-                .map { if ((it.appId.ifBlank { it.docId }) == id) it.copy(editorsChoice = nextChoice) else it }
-            _adminAppsState.value = UiState.Success(updated)
-            _publishedAppsState.value = UiState.Success(updated.filter { it.published })
-            return
-        }
-        viewModelScope.launch {
-            val nextChoice = !app.editorsChoice
-            repository.updateApp(app.copy(editorsChoice = nextChoice))
-                .onSuccess {
-                    val stateLabel = if (nextChoice) "Marked as Editor's Choice" else "Removed Editor's Choice"
-                    _statusBannerMessage.value = "$stateLabel: '${app.appName}'."
-                    logAudit("APP_EDITORS_CHOICE_TOGGLED", "APP", app.appId.ifBlank { app.docId }, "$stateLabel for '${app.appName}'.")
-                }
-                .onFailure { e ->
-                    _statusBannerMessage.value = "Update failed: ${e.localizedMessage}"
-                }
-        }
-    }
-
-    fun toggleEssential(app: StoreApp) {
-        if (!isAuthenticated) {
-            val nextEssential = !app.essential
-            val id = app.appId.ifBlank { app.docId }
-            val updated = ((_adminAppsState.value as? UiState.Success)?.data ?: emptyList())
-                .map { if ((it.appId.ifBlank { it.docId }) == id) it.copy(essential = nextEssential) else it }
-            _adminAppsState.value = UiState.Success(updated)
-            _publishedAppsState.value = UiState.Success(updated.filter { it.published })
-            return
-        }
-        viewModelScope.launch {
-            val nextEssential = !app.essential
-            repository.updateApp(app.copy(essential = nextEssential))
-                .onSuccess {
-                    val stateLabel = if (nextEssential) "Added to Essential Apps" else "Removed from Essential Apps"
-                    _statusBannerMessage.value = "$stateLabel: '${app.appName}'."
-                    logAudit("APP_ESSENTIAL_TOGGLED", "APP", app.appId.ifBlank { app.docId }, "$stateLabel for '${app.appName}'.")
-                }
-                .onFailure { e ->
-                    _statusBannerMessage.value = "Update failed: ${e.localizedMessage}"
                 }
         }
     }

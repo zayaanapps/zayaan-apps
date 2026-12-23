@@ -46,7 +46,26 @@ class ZayaanFirestoreService {
     }
     final docRef = _db.collection('apps').doc(app.appId);
     if (isEdit) {
-      await docRef.update(app.toUpdatePayload());
+      final updates = Map<String, dynamic>.from(app.toUpdatePayload());
+      for (final key in const [
+        'shortDescription',
+        'screenshots',
+        'editorsChoice',
+        'essential',
+        'minAndroidSdk',
+        'targetAndroidSdk',
+        'architecture',
+        'permissionsList',
+        'privacyPolicyUrl',
+        'websiteUrl',
+        'supportEmail',
+        'promoVideoUrl',
+        'offlineCapable',
+        'pageViews',
+      ]) {
+        updates[key] = FieldValue.delete();
+      }
+      await docRef.update(updates);
     } else {
       await docRef.set(app.toCreatePayload(uid));
     }
@@ -189,7 +208,6 @@ class ZayaanFirestoreService {
     final payload = <String, dynamic>{
       'userId': pref.userId,
       'email': pref.email.trim(),
-      'darkMode': pref.darkMode,
       'themeMode': cleanTheme,
       'notifyUpdates': pref.notifyUpdates,
       'bookmarkedAppIds': pref.bookmarkedAppIds.toSet().take(50).toList(),
@@ -203,6 +221,9 @@ class ZayaanFirestoreService {
       payload['createdAt'] = FieldValue.serverTimestamp();
       await ref.set(payload);
     } else {
+      if ((snap.data() ?? const {}).containsKey('darkMode')) {
+        payload['darkMode'] = FieldValue.delete();
+      }
       await ref.set(payload, SetOptions(merge: true));
     }
   }

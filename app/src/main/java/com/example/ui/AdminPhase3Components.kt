@@ -71,6 +71,7 @@ import com.example.data.AuditLogRecord
 import com.example.data.DeveloperProfileSummary
 import com.example.data.DeveloperSubmission
 import com.example.data.STORE_CATEGORIES
+import com.example.data.STORE_SUPPORT_EMAIL
 import com.example.data.StoreApp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -105,8 +106,6 @@ fun DeveloperPortalAndSubmissionsDialog(
     var sha256Checksum by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var releaseNotes by remember { mutableStateOf("") }
-    var supportEmail by remember { mutableStateOf(currentUserEmail ?: "zayaanapps@gmail.com") }
-    var privacyPolicyUrl by remember { mutableStateOf("") }
     var showOptionalFields by remember { mutableStateOf(false) }
     var reviewNotesById by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
@@ -280,22 +279,6 @@ fun DeveloperPortalAndSubmissionsDialog(
                                         minLines = 2,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = supportEmail,
-                                            onValueChange = { supportEmail = it },
-                                            label = { Text("Support Email") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        OutlinedTextField(
-                                            value = privacyPolicyUrl,
-                                            onValueChange = { privacyPolicyUrl = it },
-                                            label = { Text("Privacy Policy URL") },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -321,8 +304,6 @@ fun DeveloperPortalAndSubmissionsDialog(
                                         apkFileSize = apkFileSize.trim(),
                                         sha256Checksum = sha256Checksum,
                                         releaseNotes = releaseNotes,
-                                        privacyPolicyUrl = privacyPolicyUrl,
-                                        supportEmail = supportEmail,
                                         status = "PENDING"
                                     )
                                 )
@@ -1149,10 +1130,7 @@ fun UsersDevelopersAndRolesDialog(
                 } else 0.0
                 DeveloperProfileSummary(
                     developerName = devName,
-                    supportEmail = first.supportEmail,
-                    websiteUrl = first.websiteUrl,
                     githubRepoUrl = first.githubRepoUrl,
-                    privacyPolicyUrl = first.privacyPolicyUrl,
                     apps = devApps,
                     totalDownloads = totalDl,
                     totalReviews = totalRev,
@@ -1366,7 +1344,6 @@ fun AuditLogsAndAnalyticsDialog(
 ) {
     var activeTab by remember { mutableStateOf("ANALYTICS") }
     val totalDownloads = apps.sumOf { it.downloadCount }
-    val totalPageViews = apps.sumOf { it.pageViews }
     val publishedCount = apps.count { it.published }
     val draftCount = apps.size - publishedCount
     val categoryBreakdown = remember(apps) {
@@ -1419,7 +1396,6 @@ fun AuditLogsAndAnalyticsDialog(
                             Text(
                                 text = "• Total Applications: ${apps.size} ($publishedCount Published, $draftCount Drafts)\n" +
                                     "• Total Verified APK Downloads: $totalDownloads\n" +
-                                    "• Total App Detail Page Views: $totalPageViews\n" +
                                     "• Community Written Reviews: ${reviews.size}",
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1449,7 +1425,7 @@ fun AuditLogsAndAnalyticsDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "${app.category} • ${app.pageViews} page views",
+                                        text = app.category,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1580,7 +1556,12 @@ fun DeveloperProfileDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Support Email: ${representative.supportEmail}\nWebsite: ${representative.websiteUrl}\nGitHub: ${representative.githubRepoUrl}",
+                        text = buildString {
+                            append("Support Email: $STORE_SUPPORT_EMAIL")
+                            if (representative.githubRepoUrl.isNotBlank()) {
+                                append("\nGitHub: ${representative.githubRepoUrl}")
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

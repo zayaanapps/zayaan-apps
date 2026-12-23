@@ -8,17 +8,14 @@ import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 val STORE_CATEGORIES = listOf(
-    "Games",
     "Tools",
     "AI Apps",
-    "Entertainment",
     "Productivity",
-    "Education",
-    "Utilities",
-    "Business",
-    "Social & Communication",
+    "Games",
     "Other"
 )
+
+const val STORE_SUPPORT_EMAIL = "zayaanapps@gmail.com"
 
 enum class SortOption(val label: String) {
     RELEVANCE("Relevance"),
@@ -46,39 +43,28 @@ data class StoreApp(
     val category: String = "Tools",
     val developerName: String = "",
     val description: String = "",
-    val shortDescription: String = "",
     val iconUrl: String = "",
-    val screenshots: List<String> = emptyList(),
     val versionName: String = "",
     val versionCode: Long = 1L,
     val apkDownloadUrl: String = "",
     val apkFileSize: String = "",
     val releaseNotes: String = "",
     val featured: Boolean = false,
-    val editorsChoice: Boolean = false,
-    val essential: Boolean = false,
     val published: Boolean = true,
     val downloadCount: Long = 0L,
     val ratingSum: Long = 0L,
     val reviewCount: Long = 0L,
     val sha256Checksum: String = "",
-    val minAndroidSdk: Long = 24L,
-    val targetAndroidSdk: Long = 36L,
-    val architecture: String = "",
-    val permissionsList: List<String> = emptyList(),
-    val privacyPolicyUrl: String = "",
-    val websiteUrl: String = "",
-    val supportEmail: String = "zayaanapps@gmail.com",
     val githubRepoUrl: String = "",
-    val promoVideoUrl: String = "",
-    val offlineCapable: Boolean = true,
-    val pageViews: Long = 0L,
     val authorUid: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
     val createdAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L
 ) {
+    val shortDescription: String
+        get() = description.lineSequence().firstOrNull()?.trim().orEmpty().take(140)
+
     val averageRating: Double
         get() = if (reviewCount > 0L) (ratingSum.toDouble() / reviewCount.toDouble()).coerceIn(0.0, 5.0) else 0.0
 }
@@ -119,7 +105,6 @@ data class UserPreference(
     @DocumentId val id: String = "",
     val userId: String = "",
     val email: String = "",
-    val darkMode: Boolean = true,
     val themeMode: String = "SYSTEM",
     val notifyUpdates: Boolean = true,
     val bookmarkedAppIds: List<String> = emptyList(),
@@ -214,8 +199,6 @@ data class DeveloperSubmission(
     val apkFileSize: String = "",
     val sha256Checksum: String = "",
     val releaseNotes: String = "",
-    val privacyPolicyUrl: String = "",
-    val supportEmail: String = "zayaanapps@gmail.com",
     val status: String = "PENDING",
     val reviewNote: String = "",
     val submitterUid: String = "",
@@ -289,10 +272,8 @@ data class AuditLogRecord(
 
 data class DeveloperProfileSummary(
     val developerName: String,
-    val supportEmail: String,
-    val websiteUrl: String,
+    val supportEmail: String = STORE_SUPPORT_EMAIL,
     val githubRepoUrl: String,
-    val privacyPolicyUrl: String,
     val apps: List<StoreApp>,
     val totalDownloads: Long,
     val totalReviews: Long,

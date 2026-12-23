@@ -1,15 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 const List<String> kStoreCategories = [
-  'Games',
   'Tools',
   'AI Apps',
-  'Entertainment',
   'Productivity',
-  'Education',
-  'Utilities',
-  'Business',
-  'Social & Communication',
+  'Games',
   'Other',
 ];
 
@@ -32,15 +27,6 @@ bool isAdminEmail(String? email) {
       !domainPart.contains('@');
 }
 
-const List<String> kMarketplaceSubcategories = [
-  'All',
-  "Editor's Choice",
-  'Essential Apps',
-  'Offline Ready',
-  'Under 15 MB',
-  'Latest v1.0.0.x',
-];
-
 enum MarketplaceSortOption {
   relevance('Relevance'),
   popularity('Most Popular'),
@@ -60,34 +46,20 @@ class StoreAppModel {
   final String packageName;
   final String category;
   final String developerName;
-  final String shortDescription;
   final String description;
   final String iconUrl;
-  final List<String> screenshots;
   final String versionName;
   final int versionCode;
   final String apkDownloadUrl;
   final String apkFileSize;
   final String releaseNotes;
   final bool featured;
-  final bool editorsChoice;
-  final bool essential;
   final bool published;
   final int downloadCount;
   final int ratingSum;
   final int reviewCount;
-  final int minAndroidSdk;
-  final int targetAndroidSdk;
-  final String architecture;
-  final List<String> permissionsList;
-  final String privacyPolicyUrl;
-  final String websiteUrl;
-  final String supportEmail;
   final String githubRepoUrl;
   final String sha256Checksum;
-  final String promoVideoUrl;
-  final bool offlineCapable;
-  final int pageViews;
   final String authorUid;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -98,45 +70,36 @@ class StoreAppModel {
     required this.packageName,
     required this.category,
     required this.developerName,
-    this.shortDescription = '',
     required this.description,
     required this.iconUrl,
-    required this.screenshots,
     required this.versionName,
     required this.versionCode,
     required this.apkDownloadUrl,
     required this.apkFileSize,
     required this.releaseNotes,
     required this.featured,
-    this.editorsChoice = false,
-    this.essential = false,
     required this.published,
     required this.downloadCount,
     this.ratingSum = 0,
     this.reviewCount = 0,
-    this.minAndroidSdk = 24,
-    this.targetAndroidSdk = 35,
-    this.architecture = 'arm64-v8a, armeabi-v7a',
-    this.permissionsList = const ['INTERNET'],
-    this.privacyPolicyUrl = '',
-    this.websiteUrl = '',
-    this.supportEmail = 'zayaanapps@gmail.com',
     this.githubRepoUrl = '',
     this.sha256Checksum = '',
-    this.promoVideoUrl = '',
-    this.offlineCapable = true,
-    this.pageViews = 0,
     required this.authorUid,
     this.createdAt,
     this.updatedAt,
   });
+
+  String get shortDescription {
+    if (description.isEmpty) return '';
+    final firstLine = description.split('\n').first.trim();
+    return firstLine.length > 140 ? firstLine.substring(0, 140) : firstLine;
+  }
 
   double get averageRating => reviewCount > 0 ? ratingSum / reviewCount : 0.0;
 
   factory StoreAppModel.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
     final data = doc.data() ?? <String, dynamic>{};
     final desc = (data['description'] as String?) ?? '';
-    final shortDesc = (data['shortDescription'] as String?) ?? '';
     final featuredVal = (data['featured'] as bool?) ?? false;
     return StoreAppModel(
       appId: (data['appId'] as String?) ?? doc.id,
@@ -144,42 +107,20 @@ class StoreAppModel {
       packageName: (data['packageName'] as String?) ?? '',
       category: (data['category'] as String?) ?? 'Tools',
       developerName: (data['developerName'] as String?) ?? '',
-      shortDescription: shortDesc.isNotEmpty
-          ? shortDesc
-          : (desc.isNotEmpty ? desc.split('\n').first : ''),
       description: desc,
       iconUrl: (data['iconUrl'] as String?) ?? '',
-      screenshots: (data['screenshots'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const <String>[],
       versionName: (data['versionName'] as String?) ?? '',
       versionCode: (data['versionCode'] as num?)?.toInt() ?? 1,
       apkDownloadUrl: (data['apkDownloadUrl'] as String?) ?? '',
       apkFileSize: (data['apkFileSize'] as String?) ?? '',
       releaseNotes: (data['releaseNotes'] as String?) ?? '',
       featured: featuredVal,
-      editorsChoice: (data['editorsChoice'] as bool?) ?? featuredVal,
-      essential: (data['essential'] as bool?) ?? false,
       published: (data['published'] as bool?) ?? true,
       downloadCount: (data['downloadCount'] as num?)?.toInt() ?? 0,
       ratingSum: (data['ratingSum'] as num?)?.toInt() ?? 0,
       reviewCount: (data['reviewCount'] as num?)?.toInt() ?? 0,
-      minAndroidSdk: (data['minAndroidSdk'] as num?)?.toInt() ?? 24,
-      targetAndroidSdk: (data['targetAndroidSdk'] as num?)?.toInt() ?? 35,
-      architecture: (data['architecture'] as String?) ?? '',
-      permissionsList: (data['permissionsList'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          const <String>[],
-      privacyPolicyUrl: (data['privacyPolicyUrl'] as String?) ?? '',
-      websiteUrl: (data['websiteUrl'] as String?) ?? '',
-      supportEmail: (data['supportEmail'] as String?) ?? 'zayaanapps@gmail.com',
       githubRepoUrl: (data['githubRepoUrl'] as String?) ?? '',
       sha256Checksum: (data['sha256Checksum'] as String?) ?? '',
-      promoVideoUrl: (data['promoVideoUrl'] as String?) ?? '',
-      offlineCapable: (data['offlineCapable'] as bool?) ?? true,
-      pageViews: (data['pageViews'] as num?)?.toInt() ?? 0,
       authorUid: (data['authorUid'] as String?) ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
@@ -193,32 +134,20 @@ class StoreAppModel {
       'packageName': packageName,
       'category': kStoreCategories.contains(category) ? category : 'Other',
       'developerName': developerName,
-      'shortDescription': shortDescription,
       'description': description,
       'iconUrl': iconUrl,
-      'screenshots': screenshots.take(10).toList(),
       'versionName': versionName,
       'versionCode': versionCode,
       'apkDownloadUrl': apkDownloadUrl,
       'apkFileSize': apkFileSize,
       'releaseNotes': releaseNotes,
       'featured': featured,
-      'editorsChoice': editorsChoice,
-      'essential': essential,
       'published': published,
       'downloadCount': downloadCount,
-      'minAndroidSdk': minAndroidSdk,
-      'targetAndroidSdk': targetAndroidSdk,
-      'architecture': architecture,
-      'permissionsList': permissionsList.take(15).toList(),
-      'privacyPolicyUrl': privacyPolicyUrl,
-      'websiteUrl': websiteUrl,
-      'supportEmail': supportEmail,
+      'ratingSum': ratingSum,
+      'reviewCount': reviewCount,
       'githubRepoUrl': githubRepoUrl,
       'sha256Checksum': sha256Checksum,
-      'promoVideoUrl': promoVideoUrl,
-      'offlineCapable': offlineCapable,
-      'pageViews': pageViews,
       'authorUid': uid,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -231,32 +160,18 @@ class StoreAppModel {
       'packageName': packageName,
       'category': kStoreCategories.contains(category) ? category : 'Other',
       'developerName': developerName,
-      'shortDescription': shortDescription,
       'description': description,
       'iconUrl': iconUrl,
-      'screenshots': screenshots.take(10).toList(),
       'versionName': versionName,
       'versionCode': versionCode,
       'apkDownloadUrl': apkDownloadUrl,
       'apkFileSize': apkFileSize,
       'releaseNotes': releaseNotes,
       'featured': featured,
-      'editorsChoice': editorsChoice,
-      'essential': essential,
       'published': published,
       'downloadCount': downloadCount,
-      'minAndroidSdk': minAndroidSdk,
-      'targetAndroidSdk': targetAndroidSdk,
-      'architecture': architecture,
-      'permissionsList': permissionsList.take(15).toList(),
-      'privacyPolicyUrl': privacyPolicyUrl,
-      'websiteUrl': websiteUrl,
-      'supportEmail': supportEmail,
       'githubRepoUrl': githubRepoUrl,
       'sha256Checksum': sha256Checksum,
-      'promoVideoUrl': promoVideoUrl,
-      'offlineCapable': offlineCapable,
-      'pageViews': pageViews,
       'updatedAt': FieldValue.serverTimestamp(),
     };
   }
@@ -311,7 +226,6 @@ class AppReviewModel {
 class UserPreferenceModel {
   final String userId;
   final String email;
-  final bool darkMode;
   final String themeMode;
   final bool notifyUpdates;
   final List<String> bookmarkedAppIds;
@@ -324,7 +238,6 @@ class UserPreferenceModel {
   const UserPreferenceModel({
     required this.userId,
     this.email = '',
-    this.darkMode = true,
     this.themeMode = 'SYSTEM',
     this.notifyUpdates = true,
     this.bookmarkedAppIds = const [],
@@ -341,7 +254,6 @@ class UserPreferenceModel {
     return UserPreferenceModel(
       userId: (data['userId'] as String?) ?? uid,
       email: (data['email'] as String?) ?? '',
-      darkMode: (data['darkMode'] as bool?) ?? true,
       themeMode: (data['themeMode'] as String?) ?? 'SYSTEM',
       notifyUpdates: (data['notifyUpdates'] as bool?) ?? true,
       bookmarkedAppIds: (data['bookmarkedAppIds'] as List<dynamic>?)

@@ -678,8 +678,6 @@ fun AuthenticatedStoreShell(
                                             },
                                             onTogglePublished = { viewModel.togglePublished(it) },
                                             onToggleFeatured = { viewModel.toggleFeatured(it) },
-                                            onToggleEditorsChoice = { viewModel.toggleEditorsChoice(it) },
-                                            onToggleEssential = { viewModel.toggleEssential(it) },
                                             onDeleteApp = { viewModel.deleteApp(it) },
                                             onAddCategory = { name, desc, order ->
                                                 viewModel.addCategory(name, desc, order)

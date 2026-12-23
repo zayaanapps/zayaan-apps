@@ -130,11 +130,12 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
   _WebTab _activeTab = _WebTab.store;
   String _searchQuery = '';
   String _selectedCategory = 'All';
-  String _selectedSubcategory = 'All';
   MarketplaceSortOption _selectedSort = MarketplaceSortOption.relevance;
   StoreAppModel? _selectedApp;
   String? _statusBanner;
   double? _downloadProgress;
+  bool _isCatalogLoading = false;
+  String? _catalogError;
 
   // Auth & Cross-device sync state
   User? _currentUser;
@@ -259,6 +260,9 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     if (user == null) {
       if (mounted) {
         setState(() {
+          _isCatalogLoading = false;
+          _catalogError = null;
+          _catalog.clear();
           _installedByAppId.clear();
           _deviceCommands = const <DeviceCommandModel>[];
           _hasInitializedCloudPrefs = false;
@@ -277,10 +281,19 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final fs = _tryFirestore();
     if (fs == null) return;
 
+    if (mounted) {
+      setState(() {
+        _isCatalogLoading = true;
+        _catalogError = null;
+      });
+    }
+
     _catalogSubscription = fs.observePublishedApps().listen(
       (cloudApps) {
         if (!mounted) return;
         setState(() {
+          _isCatalogLoading = false;
+          _catalogError = null;
           final realApps = cloudApps.where((app) => !_isStoreAppModel(app)).toList();
           _catalog
             ..clear()
@@ -296,7 +309,13 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
           }
         });
       },
-      onError: (_) {},
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() {
+          _isCatalogLoading = false;
+          _catalogError = 'Unable to load store catalog right now.';
+        });
+      },
     );
 
     _prefsSubscription = fs.observeUserPreferences(user.uid).listen(
@@ -382,7 +401,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
         UserPreferenceModel(
           userId: user.uid,
           email: user.email ?? '',
-          darkMode: widget.themeMode == ThemeMode.dark,
           themeMode: themeStr,
           notifyUpdates: _notifyUpdates,
           bookmarkedAppIds: _wishlistIds.toList(),
@@ -569,10 +587,8 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
           packageName: 'com.zayaanapps.store',
           category: 'Tools',
           developerName: 'Zayaan Apps',
-          shortDescription: 'Official Zayaan Apps Store client.',
           description: 'Official Zayaan Apps Store client.',
           iconUrl: '',
-          screenshots: const <String>[],
           versionName: versionName,
           versionCode: parsedCode > 0 ? parsedCode : 1,
           apkDownloadUrl: apkUrl,
@@ -871,35 +887,57 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
         ThemeMode.dark => 'Dark',
       };
 
+  String _formatVersionText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'v1.0.0';
+    return trimmed.toLowerCase().startsWith('v') ? trimmed : 'v$trimmed';
+  }
+
+  double _parseSizeMb(String raw) {
+    final clean = raw.trim().toLowerCase();
+    final match = RegExp(r'([0-9]+(?:\.[0-9]+)?)').firstMatch(clean);
+    if (match == null) return double.maxFinite;
+    final val = double.tryParse(match.group(1)!) ?? double.maxFinite;
+    return clean.contains('kb') ? val / 1024.0 : val;
+  }
+
   List<StoreAppModel> _getFilteredApps() {
     final list = _catalog.where((app) {
       final matchesCat =
           _selectedCategory == 'All' || app.category == _selectedCategory;
-      final matchesSub = switch (_selectedSubcategory) {
-        "Editor's Choice" => app.editorsChoice,
-        'Essential Apps' => app.essential,
-        'Offline Ready' => app.offlineCapable,
-        _ => true,
-      };
       final q = _searchQuery.trim().toLowerCase();
       final matchesSearch = q.isEmpty ||
           app.appName.toLowerCase().contains(q) ||
           app.shortDescription.toLowerCase().contains(q) ||
           app.description.toLowerCase().contains(q) ||
+          app.category.toLowerCase().contains(q) ||
           app.packageName.toLowerCase().contains(q) ||
           app.developerName.toLowerCase().contains(q);
-      return matchesCat && matchesSub && matchesSearch;
+      return matchesCat && matchesSearch;
     }).toList();
 
     switch (_selectedSort) {
+      case MarketplaceSortOption.relevance:
+        list.sort((a, b) {
+          final featCmp = (b.featured ? 1 : 0).compareTo(a.featured ? 1 : 0);
+          return featCmp != 0 ? featCmp : b.downloadCount.compareTo(a.downloadCount);
+        });
       case MarketplaceSortOption.popularity:
         list.sort((a, b) => b.downloadCount.compareTo(a.downloadCount));
       case MarketplaceSortOption.highestRated:
         list.sort((a, b) => b.averageRating.compareTo(a.averageRating));
+      case MarketplaceSortOption.recentlyUpdated:
+        list.sort((a, b) => (b.updatedAt?.millisecondsSinceEpoch ?? 0)
+            .compareTo(a.updatedAt?.millisecondsSinceEpoch ?? 0));
+      case MarketplaceSortOption.recentlyAdded:
+        list.sort((a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
+            .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
       case MarketplaceSortOption.alphabetical:
-        list.sort((a, b) => a.appName.compareTo(b.appName));
-      default:
-        break;
+        list.sort(
+            (a, b) => a.appName.toLowerCase().compareTo(b.appName.toLowerCase()));
+      case MarketplaceSortOption.fileSize:
+        list.sort((a, b) =>
+            _parseSizeMb(a.apkFileSize).compareTo(_parseSizeMb(b.apkFileSize)));
     }
     return list;
   }
@@ -907,7 +945,19 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
   @override
   Widget build(BuildContext context) {
     final isWide = MediaQuery.of(context).size.width >= 760;
-    final categories = ['All', ...kStoreCategories];
+    final presentCategories = _catalog
+        .map((a) => a.category.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final categories = <String>[
+      'All',
+      if (_selectedCategory != 'All' &&
+          !presentCategories.contains(_selectedCategory))
+        _selectedCategory,
+      ...presentCategories,
+    ];
     final filteredApps = _getFilteredApps();
     final visibleTabs = _visibleTabs;
     final rawIdx = visibleTabs.indexOf(_activeTab);
@@ -1025,31 +1075,20 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     };
   }
 
-  IconData _webCategoryIcon(String category) => switch (category) {
-        'All' => Icons.apps,
-        'Games' => Icons.sports_esports,
-        'Tools' => Icons.build,
-        'AI Apps' => Icons.auto_awesome,
-        'Entertainment' => Icons.movie_outlined,
-        'Productivity' => Icons.work_outline,
-        'Education' => Icons.school_outlined,
-        'Utilities' => Icons.build_circle_outlined,
-        'Business' => Icons.storefront_outlined,
-        'Social & Communication' => Icons.forum_outlined,
+  IconData _webCategoryIcon(String category) => switch (category.toLowerCase()) {
+        'all' => Icons.apps_rounded,
+        'tools' => Icons.build_rounded,
+        'ai apps' => Icons.auto_awesome_rounded,
+        'productivity' => Icons.work_outline_rounded,
+        'games' => Icons.sports_esports_rounded,
         _ => Icons.category_outlined,
-      };
-
-  IconData _webSubcategoryIcon(String sub) => switch (sub) {
-        "Editor's Choice" => Icons.workspace_premium_outlined,
-        'Essential Apps' => Icons.verified_outlined,
-        'Offline Ready' => Icons.offline_bolt_outlined,
-        'Under 15 MB' => Icons.sd_storage_outlined,
-        'Latest v1.0.0.x' => Icons.new_releases_outlined,
-        _ => Icons.apps,
       };
 
   Widget _buildHomeAppIcon(StoreAppModel app, ColorScheme cs,
       {double size = 48, double radius = 12}) {
+    final initial = app.appName.trim().isNotEmpty
+        ? app.appName.trim()[0].toUpperCase()
+        : 'Z';
     if (_isStoreAppModel(app)) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(radius),
@@ -1064,7 +1103,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
             color: cs.primaryContainer,
             alignment: Alignment.center,
             child: Text(
-              app.appName.substring(0, 1),
+              initial,
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: cs.onPrimaryContainer,
@@ -1080,7 +1119,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
       decoration: BoxDecoration(
         color: cs.primaryContainer,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: cs.outline.withValues(alpha: 0.28)),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.22)),
       ),
       clipBehavior: Clip.antiAlias,
       child: app.iconUrl.isNotEmpty
@@ -1089,7 +1128,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => Center(
                 child: Text(
-                  app.appName.substring(0, 1),
+                  initial,
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: cs.onPrimaryContainer,
@@ -1099,7 +1138,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
             )
           : Center(
               child: Text(
-                app.appName.substring(0, 1),
+                initial,
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: cs.onPrimaryContainer,
@@ -1114,40 +1153,39 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     required IconData icon,
     required Color iconColor,
     required String title,
-    required String subtitle,
+    String? badge,
+    Widget? trailing,
   }) {
     return Row(
       children: [
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: iconColor.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: iconColor.withValues(alpha: 0.30)),
-          ),
-          child: Icon(icon, size: 17, color: iconColor),
+        Icon(icon, size: 17, color: iconColor),
+        const SizedBox(width: 7),
+        Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        if (badge != null) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              badge,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurfaceVariant,
               ),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
+        const Spacer(),
+        if (trailing != null) trailing,
       ],
     );
   }
@@ -1157,1038 +1195,801 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final featuredApps = _catalog.where((a) => a.featured).toList();
-    final editorsChoiceApps = _catalog.where((a) => a.editorsChoice).toList();
-    final trendingApps = [..._catalog]
-      ..sort((a, b) => b.downloadCount.compareTo(a.downloadCount));
-    final totalDownloads =
-        _catalog.fold<int>(0, (sum, a) => sum + a.downloadCount);
+    final featuredApps = _catalog.where((a) => a.featured).take(5).toList();
+    final isDefaultView = _searchQuery.trim().isEmpty &&
+        _selectedCategory == 'All' &&
+        _selectedSort == MarketplaceSortOption.relevance;
 
-    final heroBorderColor = isDark
-        ? const Color(0xFF6EDBA9).withValues(alpha: 0.38)
-        : cs.primary.withValues(alpha: 0.24);
-    final heroTitleColor = isDark ? Colors.white : cs.onSurface;
-    final heroSubtitleColor =
-        isDark ? const Color(0xFFC9DAE8) : cs.onSurfaceVariant;
-    final heroMetricBg = isDark
-        ? Colors.black.withValues(alpha: 0.26)
-        : cs.surface.withValues(alpha: 0.88);
-    final heroMetricBorder = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : cs.outline.withValues(alpha: 0.20);
-    final heroDividerColor = isDark
-        ? Colors.white.withValues(alpha: 0.20)
-        : cs.outline.withValues(alpha: 0.20);
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-      children: [
-        // 1. Minimal, Compact & Theme-Adaptive Header
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: LinearGradient(
-              colors: isDark
-                  ? const [
-                      Color(0xFF005236),
-                      Color(0xFF0C2235),
-                      Color(0xFF0E1E38),
-                    ]
-                  : const [
-                      Color(0xFFEAF8F1),
-                      Color(0xFFF3FAF7),
-                      Color(0xFFEAF3FB),
-                    ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            border: Border.all(color: heroBorderColor),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 920),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            // 1. Clean, Compact, Iconed Header
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: cs.outline.withValues(alpha: 0.20)),
+              ),
+              child: Row(
                 children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.asset(
+                      'assets/zayaan_logo.png',
+                      width: 36,
+                      height: 36,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.asset(
-                            'assets/zayaan_logo.png',
-                            width: 38,
-                            height: 38,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      'Zayaan Apps Store',
-                                      style: TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w800,
-                                        color: heroTitleColor,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Icon(
-                                    Icons.verified,
-                                    size: 15,
-                                    color: isDark
-                                        ? const Color(0xFF6EDBA9)
-                                        : cs.primary,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                'Verified Android APKs • GitHub Releases & Cloud',
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Zayaan Apps',
                                 style: TextStyle(
-                                  fontSize: 11,
-                                  color: heroSubtitleColor,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: cs.onSurface,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                            ],
+                            ),
+                            const SizedBox(width: 5),
+                            Icon(Icons.verified, size: 15, color: cs.primary),
+                          ],
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          _isSignedIn
+                              ? '${_catalog.length} verified ${_catalog.length == 1 ? 'app' : 'apps'}'
+                              : 'Official Android APKs',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: cs.onSurfaceVariant,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (!_isSignedIn)
-                        ActionChip(
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: const VisualDensity(
-                              horizontal: -2, vertical: -3),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          labelPadding: const EdgeInsets.only(right: 4),
-                          avatar: _isSigningIn
-                              ? SizedBox(
-                                  width: 12,
-                                  height: 12,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: cs.primary,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.login,
-                                  size: 14,
-                                  color: isDark
-                                      ? const Color(0xFF6EDBA9)
-                                      : cs.primary,
-                                ),
-                          label: Text(
-                            _isSigningIn ? 'Signing in...' : 'Sign In',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: heroTitleColor,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          backgroundColor: isDark
-                              ? Colors.white.withValues(alpha: 0.12)
-                              : cs.surface.withValues(alpha: 0.90),
-                          side: BorderSide(
-                            color: isDark
-                                ? const Color(0xFF6EDBA9).withValues(alpha: 0.40)
-                                : cs.primary.withValues(alpha: 0.25),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          onPressed: _isSigningIn ? null : _signInWithGoogle,
-                          tooltip: 'Sign in with Google',
-                        )
-                      else
-                        ActionChip(
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: const VisualDensity(
-                              horizontal: -2, vertical: -3),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          labelPadding: const EdgeInsets.only(right: 4),
-                          avatar: Icon(
-                            _isAdminUser
-                                ? Icons.admin_panel_settings
-                                : Icons.account_circle,
-                            size: 14,
-                            color:
-                                isDark ? const Color(0xFF6EDBA9) : cs.primary,
-                          ),
-                          label: Text(
-                            (_currentUser?.email ?? 'Account')
-                                .split('@')
-                                .first,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: heroTitleColor,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          backgroundColor: isDark
-                              ? Colors.white.withValues(alpha: 0.12)
-                              : cs.surface.withValues(alpha: 0.90),
-                          side: BorderSide(
-                            color: isDark
-                                ? const Color(0xFF6EDBA9).withValues(alpha: 0.40)
-                                : cs.primary.withValues(alpha: 0.25),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          onPressed: () =>
-                              setState(() => _activeTab = _WebTab.webDevOps),
-                          tooltip:
-                              '${_currentUser?.email ?? ""} • ${_isAdminUser ? "Administrator" : "Standard User"}',
-                        ),
-                      ActionChip(
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        visualDensity: const VisualDensity(
-                            horizontal: -2, vertical: -3),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        labelPadding: const EdgeInsets.only(right: 4),
-                        avatar: Icon(
-                          switch (widget.themeMode) {
-                            ThemeMode.system => Icons.brightness_auto,
-                            ThemeMode.light => Icons.light_mode,
-                            ThemeMode.dark => Icons.dark_mode,
-                          },
-                          size: 14,
-                          color: isDark ? const Color(0xFF6EDBA9) : cs.primary,
-                        ),
-                        label: Text(
-                          _themeModeLabel(widget.themeMode),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: heroTitleColor,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        backgroundColor: isDark
-                            ? Colors.white.withValues(alpha: 0.12)
-                            : cs.surface.withValues(alpha: 0.90),
-                        side: BorderSide(
-                          color: isDark
-                              ? const Color(0xFF6EDBA9).withValues(alpha: 0.40)
-                              : cs.primary.withValues(alpha: 0.25),
-                        ),
+                  if (!_isSignedIn)
+                    FilledButton.tonalIcon(
+                      onPressed: _isSigningIn ? null : _signInWithGoogle,
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        onPressed: _cycleThemeMode,
-                        tooltip: 'Switch Theme (System / Light / Dark)',
                       ),
-                    ],
+                      icon: _isSigningIn
+                          ? SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: cs.primary,
+                              ),
+                            )
+                          : const Icon(Icons.login_rounded, size: 15),
+                      label: Text(
+                        _isSigningIn ? 'Signing in...' : 'Sign In',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    )
+                  else
+                    ActionChip(
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity:
+                          const VisualDensity(horizontal: -2, vertical: -3),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      labelPadding: const EdgeInsets.only(right: 4),
+                      avatar: Icon(
+                        _isAdminUser
+                            ? Icons.admin_panel_settings
+                            : Icons.account_circle,
+                        size: 14,
+                        color: cs.primary,
+                      ),
+                      label: Text(
+                        (_currentUser?.email ?? 'Account').split('@').first,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      backgroundColor: isDark
+                          ? cs.surfaceContainerHighest.withValues(alpha: 0.6)
+                          : cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                      side: BorderSide(
+                          color: cs.outline.withValues(alpha: 0.22)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onPressed: () =>
+                          setState(() => _activeTab = _WebTab.webDevOps),
+                      tooltip:
+                          '${_currentUser?.email ?? ""} • ${_isAdminUser ? "Administrator" : "User"}',
+                    ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: 'Theme: ${_themeModeLabel(widget.themeMode)}',
+                    onPressed: _cycleThemeMode,
+                    icon: Icon(
+                      switch (widget.themeMode) {
+                        ThemeMode.system => Icons.brightness_auto_rounded,
+                        ThemeMode.light => Icons.light_mode_rounded,
+                        ThemeMode.dark => Icons.dark_mode_rounded,
+                      },
+                      size: 19,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 7),
-              // Minimal bordered 3-metric bar inside hero
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: heroMetricBg,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: heroMetricBorder),
+            ),
+            const SizedBox(height: 10),
+
+            // 2. Clean Iconed Search Bar
+            TextField(
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                isDense: true,
+                constraints: const BoxConstraints(maxHeight: 44),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                hintText: 'Search apps',
+                hintStyle: TextStyle(
+                  fontSize: 13.5,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.75),
                 ),
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  size: 19,
+                  color: cs.onSurfaceVariant,
+                ),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.clear_rounded, size: 17),
+                        onPressed: () => setState(() => _searchQuery = ''),
+                      )
+                    : null,
+                filled: true,
+                fillColor: cs.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      BorderSide(color: cs.outline.withValues(alpha: 0.22)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      BorderSide(color: cs.outline.withValues(alpha: 0.22)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide:
+                      BorderSide(color: cs.primary.withValues(alpha: 0.75)),
+                ),
+              ),
+              onChanged: (v) => setState(() => _searchQuery = v),
+            ),
+
+            // 3. Dynamic Category Row (only shown when > 1 category exists in catalog)
+            if (categories.length > 2) ...[
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.apps,
-                            size: 12,
-                            color:
-                                isDark ? const Color(0xFF6EDBA9) : cs.primary),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${_catalog.length} Apps',
+                  children: categories.map((cat) {
+                    final selected = _selectedCategory == cat;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FilterChip(
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity:
+                            const VisualDensity(horizontal: -2, vertical: -2),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        labelPadding:
+                            const EdgeInsets.symmetric(horizontal: 3),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        avatar: Icon(
+                          _webCategoryIcon(cat),
+                          size: 14,
+                          color: selected
+                              ? cs.onPrimaryContainer
+                              : cs.onSurfaceVariant,
+                        ),
+                        label: Text(
+                          cat,
                           style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: heroTitleColor,
+                            fontSize: 12,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w500,
                           ),
                         ),
-                      ],
-                    ),
-                    Container(width: 1, height: 11, color: heroDividerColor),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.download,
-                            size: 12,
-                            color: isDark
-                                ? const Color(0xFF68D3FF)
-                                : cs.secondary),
-                        const SizedBox(width: 4),
-                        Text(
-                          '$totalDownloads DLs',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: heroTitleColor,
-                          ),
+                        selected: selected,
+                        side: BorderSide(
+                          color: selected
+                              ? cs.primary.withValues(alpha: 0.45)
+                              : cs.outline.withValues(alpha: 0.22),
                         ),
-                      ],
-                    ),
-                    Container(width: 1, height: 11, color: heroDividerColor),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.public,
-                            size: 12,
-                            color:
-                                isDark ? const Color(0xFFADC6FF) : cs.tertiary),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Android & Web',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: heroTitleColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (_storeSelfUpdate != null && _storeSelfUpdate!.apkDownloadUrl.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'Store updates are managed in Settings.',
-                  style: TextStyle(fontSize: 10.5, color: heroSubtitleColor),
-                ),
-              ],
-              const SizedBox(height: 2),
-              const Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // 2. Compact Bordered Search Bar & Minimal Filter Rows
-        TextField(
-          style: const TextStyle(fontSize: 13.5),
-          decoration: InputDecoration(
-            isDense: true,
-            constraints: const BoxConstraints(maxHeight: 42),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            hintText: 'Search Zayaan Apps, packages, developers...',
-            hintStyle: const TextStyle(fontSize: 13),
-            prefixIcon: const Icon(Icons.search, size: 18),
-            prefixIconConstraints:
-                const BoxConstraints(minWidth: 36, minHeight: 36),
-            suffixIcon: _searchQuery.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear, size: 16),
-                    onPressed: () => setState(() => _searchQuery = ''),
-                  )
-                : null,
-            suffixIconConstraints:
-                const BoxConstraints(minWidth: 34, minHeight: 34),
-            filled: true,
-            fillColor: cs.surface,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(11),
-              borderSide: BorderSide(color: cs.outline.withValues(alpha: 0.30)),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(11),
-              borderSide: BorderSide(color: cs.outline.withValues(alpha: 0.30)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(11),
-              borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.78)),
-            ),
-          ),
-          onChanged: (v) => setState(() => _searchQuery = v),
-        ),
-        const SizedBox(height: 7),
-
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: categories.map((cat) {
-              final selected = _selectedCategory == cat;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity:
-                      const VisualDensity(horizontal: -2, vertical: -3),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 3),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  avatar: Icon(_webCategoryIcon(cat), size: 13),
-                  label: Text(cat, style: const TextStyle(fontSize: 11.5)),
-                  selected: selected,
-                  side: BorderSide(
-                    color: selected
-                        ? cs.primary.withValues(alpha: 0.50)
-                        : cs.outline.withValues(alpha: 0.26),
-                  ),
-                  onSelected: (_) => setState(() => _selectedCategory = cat),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 5),
-
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              ...kMarketplaceSubcategories.map((sub) {
-                final selected = _selectedSubcategory == sub;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    visualDensity:
-                        const VisualDensity(horizontal: -2, vertical: -3),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 3),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    avatar: Icon(_webSubcategoryIcon(sub), size: 13),
-                    label: Text(sub, style: const TextStyle(fontSize: 11)),
-                    selected: selected,
-                    side: BorderSide(
-                      color: selected
-                          ? cs.secondary.withValues(alpha: 0.50)
-                          : cs.outline.withValues(alpha: 0.25),
-                    ),
-                    onSelected: (_) =>
-                        setState(() => _selectedSubcategory = sub),
-                  ),
-                );
-              }),
-              const SizedBox(width: 4),
-              Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: cs.surface,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: cs.outline.withValues(alpha: 0.26)),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<MarketplaceSortOption>(
-                    isDense: true,
-                    value: _selectedSort,
-                    onChanged: (opt) {
-                      if (opt != null) setState(() => _selectedSort = opt);
-                    },
-                    items: MarketplaceSortOption.values
-                        .map((opt) => DropdownMenuItem(
-                              value: opt,
-                              child: Text('Sort: ${opt.label}',
-                                  style: const TextStyle(fontSize: 11)),
-                            ))
-                        .toList(),
-                  ),
+                        onSelected: (_) =>
+                            setState(() => _selectedCategory = cat),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 12),
+            const SizedBox(height: 12),
 
-        // 3. Featured Spotlight Carousel (compact & bordered)
-        if (_searchQuery.isEmpty && _selectedCategory == 'All') ...[
-          _buildHomeSectionHeader(
-            cs: cs,
-            icon: Icons.star,
-            iconColor: cs.tertiary,
-            title: 'Featured Applications',
-            subtitle: 'Official flagship releases hosted on GitHub Releases',
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 176,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: featuredApps.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final app = featuredApps[index];
-                return SizedBox(
-                  width: 274,
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(
-                          color: cs.outline.withValues(alpha: 0.28)),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => _openAppDetail(app),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+            // 4. Compact Featured Carousel (only when >3 apps exist to avoid duplication)
+            if (isDefaultView &&
+                _catalog.length > 3 &&
+                featuredApps.isNotEmpty) ...[
+              _buildHomeSectionHeader(
+                cs: cs,
+                icon: Icons.star_rounded,
+                iconColor: cs.primary,
+                title: 'Featured',
+                badge: '${featuredApps.length}',
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 144,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: featuredApps.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final app = featuredApps[index];
+                    final isInstalledLatest =
+                        _isSignedIn && _isInstalledLatestOnDevice(app);
+                    final isUpdate =
+                        _isSignedIn && _isUpdateAvailableFor(app);
+                    return SizedBox(
+                      width: 248,
+                      child: Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                              color: cs.outline.withValues(alpha: 0.20)),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => _openAppDetail(app),
+                          child: Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _buildHomeAppIcon(app, cs,
-                                    size: 48, radius: 12),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
+                                Row(
+                                  children: [
+                                    _buildHomeAppIcon(app, cs,
+                                        size: 42, radius: 11),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Flexible(
-                                            child: Text(
-                                              app.appName,
-                                              style: const TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 14.5),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (app.editorsChoice) ...[
-                                            const SizedBox(width: 4),
-                                            Icon(Icons.verified,
-                                                size: 14, color: cs.primary),
-                                          ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      _buildBorderedBadge(
-                                        icon: _webCategoryIcon(app.category),
-                                        label: app.category,
-                                        bgColor: cs.primaryContainer,
-                                        fgColor: cs.onPrimaryContainer,
-                                        borderColor:
-                                            cs.primary.withValues(alpha: 0.25),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Expanded(
-                              child: Text(
-                                app.shortDescription,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest
-                                    .withValues(alpha: 0.35),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                    color: cs.outline.withValues(alpha: 0.22)),
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(Icons.new_releases_outlined,
-                                          size: 12, color: cs.primary),
-                                      const SizedBox(width: 3),
-                                      Text('v${app.versionName}',
-                                          style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600)),
-                                      const SizedBox(width: 6),
-                                      Icon(Icons.sd_storage_outlined,
-                                          size: 12, color: cs.secondary),
-                                      const SizedBox(width: 3),
-                                      Text(app.apkFileSize,
-                                          style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600)),
-                                    ],
-                                  ),
-                                  Builder(
-                                    builder: (context) {
-                                      final isInstalledLatest = _isSignedIn &&
-                                          _isInstalledLatestOnDevice(app);
-                                      final isUpdate = _isSignedIn &&
-                                          _isUpdateAvailableFor(app);
-                                      if (isInstalledLatest) {
-                                        return InkWell(
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                          onTap: () => _openAppDetail(app),
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 8, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: cs.primary
-                                                  .withValues(alpha: 0.14),
-                                              borderRadius:
-                                                  BorderRadius.circular(8),
-                                              border: Border.all(
-                                                  color: cs.primary
-                                                      .withValues(alpha: 0.35)),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(Icons.check_circle,
-                                                    size: 12,
-                                                    color: cs.primary),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  'Installed',
-                                                  style: TextStyle(
-                                                    fontSize: 10.5,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: cs.primary,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                      return InkWell(
-                                        borderRadius: BorderRadius.circular(8),
-                                        onTap: () => _handleDownload(app,
-                                            isRemoteUpdate: isUpdate),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: (isUpdate
-                                                    ? cs.tertiary
-                                                    : cs.primary)
-                                                .withValues(alpha: 0.14),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
-                                                color: (isUpdate
-                                                        ? cs.tertiary
-                                                        : cs.primary)
-                                                    .withValues(alpha: 0.35)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
+                                          Row(
                                             children: [
-                                              Icon(
-                                                isUpdate
-                                                    ? Icons.system_update
-                                                    : Icons.cloud_download,
-                                                size: 12,
-                                                color: isUpdate
-                                                    ? cs.tertiary
-                                                    : cs.primary,
+                                              Flexible(
+                                                child: Text(
+                                                  app.appName,
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      fontSize: 14),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
                                               ),
                                               const SizedBox(width: 4),
-                                              Text(
-                                                isUpdate ? 'Update' : 'Get APK',
-                                                style: TextStyle(
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: isUpdate
-                                                      ? cs.tertiary
-                                                      : cs.primary,
+                                              Icon(Icons.verified,
+                                                  size: 13, color: cs.primary),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                _webCategoryIcon(app.category),
+                                                size: 11.5,
+                                                color: cs.onSurfaceVariant,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  app.category,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    color: cs.onSurfaceVariant,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
                                               ),
                                             ],
                                           ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // 4. Editor's Choice Section (compact & bordered)
-          _buildHomeSectionHeader(
-            cs: cs,
-            icon: Icons.verified,
-            iconColor: cs.primary,
-            title: "Editor's Choice & Essential Releases",
-            subtitle: 'Verified architecture, clean Material 3 UI & zero ads',
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 136,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: editorsChoiceApps.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (context, index) {
-                final app = editorsChoiceApps[index];
-                return SizedBox(
-                  width: 236,
-                  child: Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: BorderSide(
-                          color: cs.outline.withValues(alpha: 0.26)),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () => _openAppDetail(app),
-                      child: Padding(
-                        padding: const EdgeInsets.all(11),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                _buildHomeAppIcon(app, cs,
-                                    size: 34, radius: 9),
-                                const SizedBox(width: 8),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 7),
                                 Expanded(
                                   child: Text(
-                                    app.appName,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13.5),
-                                    maxLines: 1,
+                                    app.shortDescription.isNotEmpty
+                                        ? app.shortDescription
+                                        : app.packageName,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: cs.onSurfaceVariant,
+                                    ),
                                   ),
+                                ),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.new_releases_outlined,
+                                            size: 12, color: cs.primary),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          _formatVersionText(app.versionName),
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                        if (app.apkFileSize.isNotEmpty) ...[
+                                          const SizedBox(width: 6),
+                                          Icon(Icons.sd_storage_outlined,
+                                              size: 12, color: cs.secondary),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            app.apkFileSize,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    Icon(
+                                      isInstalledLatest
+                                          ? Icons.check_circle_rounded
+                                          : isUpdate
+                                              ? Icons.system_update_rounded
+                                              : Icons.cloud_download_rounded,
+                                      size: 16,
+                                      color: isUpdate
+                                          ? cs.tertiary
+                                          : cs.primary,
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                            Text(
-                              app.shortDescription,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: cs.onSurfaceVariant,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest
-                                    .withValues(alpha: 0.40),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                    color: cs.outline.withValues(alpha: 0.20)),
-                              ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+
+            // 5. Compact Section Header with Sort & Reset
+            _buildHomeSectionHeader(
+              cs: cs,
+              icon: _webCategoryIcon(_selectedCategory),
+              iconColor: cs.primary,
+              title: _selectedCategory == 'All' ? 'Apps' : _selectedCategory,
+              badge: '${filteredApps.length}',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isDefaultView)
+                    TextButton.icon(
+                      onPressed: () => setState(() {
+                        _searchQuery = '';
+                        _selectedCategory = 'All';
+                        _selectedSort = MarketplaceSortOption.relevance;
+                      }),
+                      icon: const Icon(Icons.restart_alt_rounded, size: 15),
+                      label:
+                          const Text('Reset', style: TextStyle(fontSize: 12)),
+                    ),
+                  if (_catalog.length > 1)
+                    PopupMenuButton<MarketplaceSortOption>(
+                      tooltip: 'Sort apps (${_selectedSort.label})',
+                      initialValue: _selectedSort,
+                      onSelected: (opt) => setState(() => _selectedSort = opt),
+                      icon: Icon(
+                        Icons.sort_rounded,
+                        size: 20,
+                        color: _selectedSort == MarketplaceSortOption.relevance
+                            ? cs.onSurfaceVariant
+                            : cs.primary,
+                      ),
+                      itemBuilder: (_) => MarketplaceSortOption.values
+                          .map(
+                            (opt) => PopupMenuItem<MarketplaceSortOption>(
+                              value: opt,
                               child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    'v${app.versionName}',
-                                    style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: cs.primary),
+                                  Icon(
+                                    opt == _selectedSort
+                                        ? Icons.check_rounded
+                                        : Icons.circle_outlined,
+                                    size: 16,
+                                    color: opt == _selectedSort
+                                        ? cs.primary
+                                        : cs.onSurfaceVariant,
                                   ),
-                                  Text(
-                                    '${app.downloadCount} DLs • ${app.apkFileSize}',
-                                    style: TextStyle(
-                                        fontSize: 10.5,
-                                        color: cs.onSurfaceVariant),
-                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(opt.label,
+                                      style: const TextStyle(fontSize: 13)),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
+                          )
+                          .toList(),
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-
-        // 5. All Catalog / Filtered Applications List (compact bordered header + row cards)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.30),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: cs.outline.withValues(alpha: 0.24)),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: cs.primaryContainer,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
-                ),
-                child:
-                    Icon(Icons.apps, size: 16, color: cs.onPrimaryContainer),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
+            ),
+            const SizedBox(height: 8),
+
+            // 6. Clean Catalog List or Proper Empty / Auth / Loading State
+            if (!_isSignedIn && _catalog.isEmpty)
+              _buildHomeEmptyCard(
+                cs: cs,
+                icon: Icons.lock_open_rounded,
+                title: 'Sign in to view apps',
+                subtitle: 'Sign in with Google to browse and download APKs.',
+                action: FilledButton.icon(
+                  onPressed: _isSigningIn ? null : _signInWithGoogle,
+                  icon: const Icon(Icons.login_rounded, size: 16),
+                  label: Text(_isSigningIn ? 'Signing in...' : 'Sign In'),
+                ),
+              )
+            else if (_isCatalogLoading && _catalog.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 36),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const CircularProgressIndicator(strokeWidth: 2.5),
+                    const SizedBox(height: 10),
                     Text(
-                      _searchQuery.isEmpty && _selectedCategory == 'All'
-                          ? 'All Zayaan Applications (${filteredApps.length})'
-                          : 'Filtered Results (${filteredApps.length})',
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      '$_selectedSubcategory • ${_selectedSort.label}',
+                      'Loading apps...',
                       style:
-                          TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                          TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        ...(filteredApps.isEmpty ? trendingApps : filteredApps).map(
-          (app) => Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: cs.outline.withValues(alpha: 0.26)),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => _openAppDetail(app),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    _buildHomeAppIcon(app, cs, size: 50, radius: 13),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              )
+            else if (_catalogError != null && _catalog.isEmpty)
+              _buildHomeEmptyCard(
+                cs: cs,
+                icon: Icons.error_outline_rounded,
+                iconColor: cs.error,
+                title: 'Unable to load store catalog',
+                subtitle: _catalogError!,
+              )
+            else if (filteredApps.isEmpty)
+              _buildHomeEmptyCard(
+                cs: cs,
+                icon: isDefaultView
+                    ? Icons.apps_outlined
+                    : Icons.search_off_rounded,
+                title: isDefaultView ? 'No apps published yet' : 'No matching apps',
+                subtitle: isDefaultView
+                    ? 'Published apps will appear here automatically.'
+                    : 'Try another search term or reset filters.',
+                action: !isDefaultView
+                    ? OutlinedButton.icon(
+                        onPressed: () => setState(() {
+                          _searchQuery = '';
+                          _selectedCategory = 'All';
+                          _selectedSort = MarketplaceSortOption.relevance;
+                        }),
+                        icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                        label: const Text('Reset'),
+                      )
+                    : null,
+              )
+            else
+              ...filteredApps.map(
+                (app) => Card(
+                  elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: cs.outline.withValues(alpha: 0.20)),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _openAppDetail(app),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  app.appName,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14.5),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                          _buildHomeAppIcon(app, cs, size: 48, radius: 12),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        app.appName,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 14.5),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    if (app.featured) ...[
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.verified,
+                                          size: 14, color: cs.primary),
+                                    ],
+                                  ],
                                 ),
-                              ),
-                              if (app.editorsChoice) ...[
-                                const SizedBox(width: 5),
-                                Icon(Icons.verified,
-                                    size: 14, color: cs.primary),
+                                const SizedBox(height: 2),
+                                Row(
+                                  children: [
+                                    Icon(
+                                      _webCategoryIcon(app.category),
+                                      size: 11.5,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        app.developerName.isNotEmpty
+                                            ? '${app.developerName} · ${app.category}'
+                                            : app.category,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: cs.onSurfaceVariant),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 9,
+                                  runSpacing: 2,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.new_releases_outlined,
+                                            size: 11.5, color: cs.primary),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          _formatVersionText(app.versionName),
+                                          style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                      ],
+                                    ),
+                                    if (app.apkFileSize.isNotEmpty)
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.sd_storage_outlined,
+                                              size: 11.5, color: cs.secondary),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            app.apkFileSize,
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600),
+                                          ),
+                                        ],
+                                      ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.download_outlined,
+                                            size: 11.5,
+                                            color: cs.onSurfaceVariant),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '${app.downloadCount}',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: cs.onSurfaceVariant),
+                                        ),
+                                      ],
+                                    ),
+                                    if (app.reviewCount > 0)
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.star_rounded,
+                                              size: 12, color: cs.tertiary),
+                                          const SizedBox(width: 2),
+                                          Text(
+                                            app.averageRating
+                                                .toStringAsFixed(1),
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
                               ],
-                              if (app.offlineCapable) ...[
-                                const SizedBox(width: 4),
-                                Icon(Icons.offline_bolt,
-                                    size: 14, color: cs.tertiary),
-                              ],
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 1),
-                          Text(
-                            '${app.developerName} • ${app.category}',
-                            style: TextStyle(
-                                fontSize: 11.5, color: cs.onSurfaceVariant),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: 'Compare App',
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.compare_arrows_rounded,
+                              size: 19,
+                              color: _comparisonIds.contains(app.appId)
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
+                            ),
+                            onPressed: () => _toggleCompare(app.appId),
                           ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 2,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.new_releases_outlined,
-                                      size: 11.5, color: cs.primary),
-                                  const SizedBox(width: 3),
-                                  Text('v${app.versionName}',
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.sd_storage_outlined,
-                                      size: 11.5, color: cs.secondary),
-                                  const SizedBox(width: 3),
-                                  Text(app.apkFileSize,
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.download_outlined,
-                                      size: 11.5, color: cs.onSurfaceVariant),
-                                  const SizedBox(width: 2),
-                                  Text('${app.downloadCount}',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          color: cs.onSurfaceVariant)),
-                                ],
-                              ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.star,
-                                      size: 11.5, color: cs.tertiary),
-                                  const SizedBox(width: 2),
-                                  Text(app.averageRating.toStringAsFixed(1),
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600)),
-                                ],
-                              ),
-                            ],
+                          Builder(
+                            builder: (context) {
+                              final isInstalledLatest =
+                                  _isSignedIn && _isInstalledLatestOnDevice(app);
+                              final isUpdate =
+                                  _isSignedIn && _isUpdateAvailableFor(app);
+                              if (isInstalledLatest) {
+                                return OutlinedButton.icon(
+                                  onPressed: () => _openAppDetail(app),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    foregroundColor: cs.primary,
+                                    backgroundColor:
+                                        cs.primary.withValues(alpha: 0.08),
+                                    side: BorderSide(
+                                        color:
+                                            cs.primary.withValues(alpha: 0.35)),
+                                  ),
+                                  icon: const Icon(Icons.check_circle, size: 14),
+                                  label: const Text(
+                                    'Installed',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                );
+                              }
+                              if (isUpdate) {
+                                return FilledButton.icon(
+                                  onPressed: () =>
+                                      _handleDownload(app, isRemoteUpdate: true),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                  ),
+                                  icon: const Icon(Icons.system_update, size: 14),
+                                  label: const Text(
+                                    'Update',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                );
+                              }
+                              return FilledButton.tonalIcon(
+                                onPressed: () => _openAppDetail(app),
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                ),
+                                icon: const Icon(Icons.download_rounded, size: 14),
+                                label: Text(
+                                  PlatformApkInstaller.isAndroidPlatform
+                                      ? 'Install'
+                                      : 'Get APK',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Compare App',
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.compare_arrows,
-                        size: 20,
-                        color: _comparisonIds.contains(app.appId)
-                            ? cs.primary
-                            : cs.onSurfaceVariant,
-                      ),
-                      onPressed: () => _toggleCompare(app.appId),
-                    ),
-                    Builder(
-                      builder: (context) {
-                        final isInstalledLatest =
-                            _isSignedIn && _isInstalledLatestOnDevice(app);
-                        final isUpdate =
-                            _isSignedIn && _isUpdateAvailableFor(app);
-                        if (isInstalledLatest) {
-                          return OutlinedButton.icon(
-                            onPressed: () => _openAppDetail(app),
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              foregroundColor: cs.primary,
-                              backgroundColor:
-                                  cs.primary.withValues(alpha: 0.08),
-                              side: BorderSide(
-                                  color: cs.primary.withValues(alpha: 0.35)),
-                            ),
-                            icon: const Icon(Icons.check_circle, size: 15),
-                            label: const Text(
-                              'Installed',
-                              style: TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w600),
-                            ),
-                          );
-                        }
-                        if (isUpdate) {
-                          return FilledButton.icon(
-                            onPressed: () =>
-                                _handleDownload(app, isRemoteUpdate: true),
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                            ),
-                            icon: const Icon(Icons.system_update, size: 15),
-                            label: const Text(
-                              'Update',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          );
-                        }
-                        return FilledButton.tonalIcon(
-                          onPressed: () => _openAppDetail(app),
-                          icon: const Icon(Icons.download, size: 15),
-                          label: Text(
-                            PlatformApkInstaller.isAndroidPlatform
-                                ? 'Install'
-                                : 'Get APK',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildHomeEmptyCard({
+    required ColorScheme cs,
+    required IconData icon,
+    Color? iconColor,
+    required String title,
+    required String subtitle,
+    Widget? action,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outline.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 34, color: iconColor ?? cs.onSurfaceVariant),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            textAlign: TextAlign.center,
+          ),
+          if (action != null) ...[
+            const SizedBox(height: 12),
+            action,
+          ],
+        ],
+      ),
     );
   }
 
@@ -2324,7 +2125,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (app.editorsChoice) ...[
+                        if (app.featured) ...[
                           const SizedBox(width: 4),
                           Icon(Icons.verified, size: 13, color: cs.primary),
                         ],
@@ -2973,9 +2774,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                               style: const TextStyle(fontSize: 11)),
                           Text('Downloads: ${app.downloadCount}',
                               style: const TextStyle(fontSize: 11)),
-                          Text(
-                              'Android: API ${app.minAndroidSdk}+ → ${app.targetAndroidSdk}',
-                              style: const TextStyle(fontSize: 11)),
                           const SizedBox(height: 8),
                           SizedBox(
                             width: double.infinity,
@@ -3074,7 +2872,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final totalDownloads =
         _catalog.fold<int>(0, (sum, a) => sum + a.downloadCount);
-    final totalViews = _catalog.fold<int>(0, (sum, a) => sum + a.pageViews);
     final publishedCount = _catalog.where((a) => a.published).length;
     final featuredCount = _catalog.where((a) => a.featured).length;
 
@@ -3166,8 +2963,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                         'FEAT', '$featuredCount', cs.tertiary),
                     _buildAdminMetricDivider(cs),
                     _buildAdminMetricPill('DLs', '$totalDownloads', cs.primary),
-                    _buildAdminMetricDivider(cs),
-                    _buildAdminMetricPill('VIEWS', '$totalViews', cs.secondary),
                   ],
                 ),
               ),
@@ -3305,16 +3100,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                   style: const TextStyle(fontSize: 10.5)),
                             ],
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.visibility_outlined,
-                                  size: 11, color: cs.onSurfaceVariant),
-                              const SizedBox(width: 3),
-                              Text('${app.pageViews}',
-                                  style: const TextStyle(fontSize: 10.5)),
-                            ],
-                          ),
                         ],
                       ),
                     ],
@@ -3372,18 +3157,10 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
     final devCtrl = TextEditingController(
         text: existingApp?.developerName ?? '');
     final iconCtrl = TextEditingController(text: existingApp?.iconUrl ?? '');
-    final shotsCtrl = TextEditingController(
-        text: existingApp?.screenshots.join(', ') ?? '');
     final shaCtrl =
         TextEditingController(text: existingApp?.sha256Checksum ?? '');
-    final shortCtrl =
-        TextEditingController(text: existingApp?.shortDescription ?? '');
-    final emailCtrl = TextEditingController(
-        text: existingApp?.supportEmail ?? 'zayaanapps@gmail.com');
     final repoCtrl = TextEditingController(
         text: existingApp?.githubRepoUrl ?? '');
-    final policyCtrl = TextEditingController(
-        text: existingApp?.privacyPolicyUrl ?? '');
 
     String selectedCategory = kStoreCategories
             .contains(existingApp?.category ?? 'Tools')
@@ -3391,9 +3168,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
         : 'Tools';
     bool published = existingApp?.published ?? true;
     bool featured = existingApp?.featured ?? false;
-    bool editorsChoice = existingApp?.editorsChoice ?? false;
-    bool essential = existingApp?.essential ?? false;
-    bool offlineCapable = existingApp?.offlineCapable ?? true;
     bool showOptional = false;
     bool pkgEdited = !isNew;
     bool idEdited = !isNew;
@@ -3612,7 +3386,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                             ),
                                           ),
                                           Text(
-                                            'Release notes, icon URL, screenshots, SHA-256 & featured flags',
+                                            'Release notes, icon URL, SHA-256 & featured flag',
                                             style: TextStyle(
                                                 fontSize: 10.5,
                                                 color: cs.onSurfaceVariant),
@@ -3688,30 +3462,10 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                         isDense: true,
                                       ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    TextField(
-                                      controller: shortCtrl,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Short Tagline (optional)',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
                                     TextField(
                                       controller: iconCtrl,
                                       decoration: const InputDecoration(
                                         labelText: 'App Icon Image URL',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    TextField(
-                                      controller: shotsCtrl,
-                                      decoration: const InputDecoration(
-                                        labelText:
-                                            'Screenshot URLs (comma-separated)',
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
@@ -3726,36 +3480,10 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: TextField(
-                                            controller: emailCtrl,
-                                            decoration: const InputDecoration(
-                                              labelText: 'Support Email',
-                                              border: OutlineInputBorder(),
-                                              isDense: true,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: TextField(
-                                            controller: repoCtrl,
-                                            decoration: const InputDecoration(
-                                              labelText: 'GitHub Repo URL',
-                                              border: OutlineInputBorder(),
-                                              isDense: true,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
                                     TextField(
-                                      controller: policyCtrl,
+                                      controller: repoCtrl,
                                       decoration: const InputDecoration(
-                                        labelText: 'Privacy Policy URL',
+                                        labelText: 'GitHub Repo URL',
                                         border: OutlineInputBorder(),
                                         isDense: true,
                                       ),
@@ -3771,27 +3499,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                           selected: featured,
                                           onSelected: (v) =>
                                               setModalState(() => featured = v),
-                                        ),
-                                        FilterChip(
-                                          label: const Text("Editor's Choice",
-                                              style: TextStyle(fontSize: 11)),
-                                          selected: editorsChoice,
-                                          onSelected: (v) => setModalState(
-                                              () => editorsChoice = v),
-                                        ),
-                                        FilterChip(
-                                          label: const Text('Essential',
-                                              style: TextStyle(fontSize: 11)),
-                                          selected: essential,
-                                          onSelected: (v) => setModalState(
-                                              () => essential = v),
-                                        ),
-                                        FilterChip(
-                                          label: const Text('Offline Ready',
-                                              style: TextStyle(fontSize: 11)),
-                                          selected: offlineCapable,
-                                          onSelected: (v) => setModalState(
-                                              () => offlineCapable = v),
                                         ),
                                       ],
                                     ),
@@ -3854,18 +3561,9 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                           final cleanDesc = descCtrl.text.trim().isNotEmpty
                               ? descCtrl.text.trim()
                               : '$cleanName — Official Android release published on Zayaan Apps.';
-                          final cleanShort = shortCtrl.text.trim().isNotEmpty
-                              ? shortCtrl.text.trim()
-                              : cleanDesc.split('\n').first;
                           final cleanPkg = pkgCtrl.text.trim().isNotEmpty
                               ? pkgCtrl.text.trim()
                               : 'com.zayaanapps.${finalSlug.replaceAll('-', '')}';
-                          final shots = shotsCtrl.text
-                              .split(',')
-                              .map((s) => s.trim())
-                              .where((s) => s.isNotEmpty)
-                              .take(10)
-                              .toList();
 
                           final model = StoreAppModel(
                             appId: finalSlug,
@@ -3875,10 +3573,8 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                             developerName: devCtrl.text.trim().isNotEmpty
                                 ? devCtrl.text.trim()
                                 : 'Zayaan Apps Studio',
-                            shortDescription: cleanShort,
                             description: cleanDesc,
                             iconUrl: iconCtrl.text.trim(),
-                            screenshots: shots,
                             versionName: cleanVer,
                             versionCode: parsedCode > 0 ? parsedCode : 1,
                             apkDownloadUrl: cleanUrl,
@@ -3889,20 +3585,12 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                     ? 'Initial release v$cleanVer.'
                                     : 'Updated release v$cleanVer.'),
                             featured: featured,
-                            editorsChoice: editorsChoice,
-                            essential: essential,
                             published: published,
                             downloadCount: existingApp?.downloadCount ?? 0,
                             ratingSum: existingApp?.ratingSum ?? 0,
                             reviewCount: existingApp?.reviewCount ?? 0,
                             sha256Checksum: shaCtrl.text.trim(),
-                            supportEmail: emailCtrl.text.trim().isNotEmpty
-                                ? emailCtrl.text.trim()
-                                : 'zayaanapps@gmail.com',
                             githubRepoUrl: repoCtrl.text.trim(),
-                            privacyPolicyUrl: policyCtrl.text.trim(),
-                            offlineCapable: offlineCapable,
-                            pageViews: existingApp?.pageViews ?? 0,
                             authorUid: existingApp?.authorUid.isNotEmpty == true
                                 ? existingApp!.authorUid
                                 : (_currentUser?.uid ?? ''),
@@ -4524,7 +4212,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (app.editorsChoice) ...[
+                              if (app.featured) ...[
                                 const SizedBox(width: 5),
                                 Icon(Icons.verified,
                                     size: 18, color: cs.primary),
@@ -4583,23 +4271,14 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                                 fgColor: cs.onPrimaryContainer,
                                 borderColor: cs.primary.withValues(alpha: 0.28),
                               ),
-                              if (app.editorsChoice)
+                              if (app.featured)
                                 _buildBorderedBadge(
                                   icon: Icons.workspace_premium_outlined,
-                                  label: "Editor's Choice",
+                                  label: 'Featured',
                                   bgColor: cs.tertiaryContainer,
                                   fgColor: cs.onTertiaryContainer,
                                   borderColor:
                                       cs.tertiary.withValues(alpha: 0.28),
-                                ),
-                              if (app.offlineCapable)
-                                _buildBorderedBadge(
-                                  icon: Icons.offline_bolt_outlined,
-                                  label: 'Offline Ready',
-                                  bgColor: cs.secondaryContainer,
-                                  fgColor: cs.onSecondaryContainer,
-                                  borderColor:
-                                      cs.secondary.withValues(alpha: 0.28),
                                 ),
                             ],
                           ),
@@ -5382,14 +5061,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                   _buildSpecDivider(cs),
                   _buildSpecRow(cs, Icons.storefront_outlined, 'Developer',
                       app.developerName),
-                  _buildSpecDivider(cs),
-                  _buildSpecRow(cs, Icons.phone_android, 'Android OS',
-                      'API ${app.minAndroidSdk}+ (Target ${app.targetAndroidSdk})'),
-                  if (app.architecture.isNotEmpty) ...[
-                    _buildSpecDivider(cs),
-                    _buildSpecRow(
-                        cs, Icons.memory, 'Architecture', app.architecture),
-                  ],
                   if (app.sha256Checksum.isNotEmpty) ...[
                     _buildSpecDivider(cs),
                     _buildSpecRow(cs, Icons.fingerprint, 'SHA-256',
@@ -5915,23 +5586,16 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
+                const Row(
                   children: [
-                    Icon(Icons.security_outlined, size: 18, color: cs.primary),
-                    const SizedBox(width: 6),
-                    const Text(
-                      'Package & Compatibility',
+                    Icon(Icons.security_outlined, size: 18),
+                    SizedBox(width: 6),
+                    Text(
+                      'Package & Integrity',
                       style:
                           TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     ),
                   ],
-                ),
-                _buildBorderedBadge(
-                  icon: Icons.android,
-                  label: 'API ${app.minAndroidSdk}+',
-                  bgColor: cs.secondaryContainer.withValues(alpha: 0.7),
-                  fgColor: cs.onSecondaryContainer,
-                  borderColor: cs.secondary.withValues(alpha: 0.28),
                 ),
               ],
             ),
@@ -5949,24 +5613,11 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                   _buildSpecDivider(cs),
                   _buildSpecRow(cs, Icons.new_releases_outlined, 'Version',
                       'v${app.versionName} (Code ${app.versionCode})'),
-                  _buildSpecDivider(cs),
-                  _buildSpecRow(
-                      cs, Icons.sd_storage_outlined, 'APK Size', app.apkFileSize),
-                  _buildSpecDivider(cs),
-                  _buildSpecRow(cs, Icons.phone_android, 'Android OS',
-                      'API ${app.minAndroidSdk}+ (Target ${app.targetAndroidSdk})'),
-                  _buildSpecDivider(cs),
-                  _buildSpecRow(
-                      cs, Icons.memory, 'Architecture', app.architecture),
-                  _buildSpecDivider(cs),
-                  _buildSpecRow(
-                    cs,
-                    app.offlineCapable
-                        ? Icons.offline_bolt_outlined
-                        : Icons.wifi,
-                    'Connectivity',
-                    app.offlineCapable ? 'Works Offline' : 'Requires Internet',
-                  ),
+                  if (app.apkFileSize.isNotEmpty) ...[
+                    _buildSpecDivider(cs),
+                    _buildSpecRow(
+                        cs, Icons.sd_storage_outlined, 'APK Size', app.apkFileSize),
+                  ],
                   if (app.sha256Checksum.isNotEmpty) ...[
                     _buildSpecDivider(cs),
                     _buildSpecRow(cs, Icons.fingerprint, 'SHA-256',
@@ -5975,51 +5626,6 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                 ],
               ),
             ),
-            if (app.permissionsList.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Icon(Icons.admin_panel_settings_outlined,
-                      size: 14, color: cs.primary),
-                  const SizedBox(width: 5),
-                  Text(
-                    'Declared Permissions (${app.permissionsList.length})',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: app.permissionsList
-                    .map(
-                      (perm) => Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: cs.outline.withValues(alpha: 0.25),
-                          ),
-                        ),
-                        child: Text(
-                          perm,
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ],
           ],
         ),
       ),
@@ -6061,7 +5667,7 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
                       cs, Icons.verified_outlined, 'Developer', app.developerName),
                   _buildSpecDivider(cs),
                   _buildSpecRow(
-                      cs, Icons.email_outlined, 'Support', app.supportEmail),
+                      cs, Icons.email_outlined, 'Support', 'zayaanapps@gmail.com'),
                   _buildSpecDivider(cs),
                   _buildSpecRow(cs, Icons.cloud_done_outlined, 'Source',
                       'GitHub Releases APK'),
@@ -6073,26 +5679,12 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                if (app.websiteUrl.isNotEmpty)
-                  _buildCompactActionChip(
-                    cs,
-                    icon: Icons.language,
-                    label: 'Website',
-                    onTap: () => _launchExternalUrl(app.websiteUrl),
-                  ),
                 if (app.githubRepoUrl.isNotEmpty)
                   _buildCompactActionChip(
                     cs,
                     icon: Icons.code,
                     label: 'GitHub Repo',
                     onTap: () => _launchExternalUrl(app.githubRepoUrl),
-                  ),
-                if (app.privacyPolicyUrl.isNotEmpty)
-                  _buildCompactActionChip(
-                    cs,
-                    icon: Icons.policy_outlined,
-                    label: 'Privacy Policy',
-                    onTap: () => _launchExternalUrl(app.privacyPolicyUrl),
                   ),
               ],
             ),

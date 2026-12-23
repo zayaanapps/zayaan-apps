@@ -155,8 +155,6 @@ fun AdminDashboardScreen(
     onSaveApp: (StoreApp, Boolean) -> Unit,
     onTogglePublished: (StoreApp) -> Unit,
     onToggleFeatured: (StoreApp) -> Unit,
-    onToggleEditorsChoice: (StoreApp) -> Unit = {},
-    onToggleEssential: (StoreApp) -> Unit = {},
     onDeleteApp: (StoreApp) -> Unit,
     onAddCategory: (String, String, Long) -> Unit,
     onDeleteCategory: (String) -> Unit,
@@ -182,7 +180,6 @@ fun AdminDashboardScreen(
 ) {
     var editingApp by remember { mutableStateOf<StoreApp?>(null) }
     var isPublishingNewApp by remember { mutableStateOf(false) }
-    var showCategoryDialog by remember { mutableStateOf(false) }
     var showModerationDialog by remember { mutableStateOf(false) }
     var showNotificationDialog by remember { mutableStateOf(false) }
     var showCollectionsDialog by remember { mutableStateOf(false) }
@@ -194,7 +191,6 @@ fun AdminDashboardScreen(
 
     val apps = (adminAppsState as? UiState.Success)?.data ?: emptyList()
     val totalDownloads = apps.sumOf { it.downloadCount }
-    val totalPageViews = apps.sumOf { it.pageViews }
     val publishedCount = apps.count { it.published }
     val featuredCount = apps.count { it.featured }
     val pendingSubmissionsCount = submissions.count { it.status == "PENDING" }
@@ -273,14 +269,6 @@ fun AdminDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AdminActionPillButton(
-                            label = "Categories",
-                            icon = Icons.Default.Category,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("admin_manage_categories_button"),
-                            onClick = { showCategoryDialog = true }
-                        )
-                        AdminActionPillButton(
                             label = "Alerts",
                             icon = Icons.Default.Notifications,
                             modifier = Modifier
@@ -320,6 +308,23 @@ fun AdminDashboardScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurfaceVariant
                 )
+            }
+        }
+
+        if (adminAppsState is UiState.Error) {
+            item {
+                Surface(
+                    color = cs.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = adminAppsState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onErrorContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
             }
         }
 
@@ -458,16 +463,6 @@ fun AdminDashboardScreen(
                 onSaveApp(updatedApp, true)
                 editingApp = null
             }
-        )
-    }
-
-    if (showCategoryDialog) {
-        val cats = (categoriesState as? UiState.Success)?.data ?: emptyList()
-        CategoryManagerDialog(
-            categories = cats,
-            onDismiss = { showCategoryDialog = false },
-            onAddCategory = onAddCategory,
-            onDeleteCategory = onDeleteCategory
         )
     }
 
@@ -730,24 +725,17 @@ private fun AppEditorDialog(
     var packageManuallyEdited by remember { mutableStateOf(!isNew && initialApp.packageName.isNotBlank()) }
     var category by remember { mutableStateOf(initialApp.category) }
     var developerName by remember { mutableStateOf(initialApp.developerName) }
-    var shortDescription by remember { mutableStateOf(initialApp.shortDescription) }
     var versionName by remember { mutableStateOf(initialApp.versionName) }
     var versionCodeText by remember { mutableStateOf(initialApp.versionCode.toString()) }
     var apkFileSize by remember { mutableStateOf(initialApp.apkFileSize) }
     var apkDownloadUrl by remember { mutableStateOf(initialApp.apkDownloadUrl) }
     var sha256Checksum by remember { mutableStateOf(initialApp.sha256Checksum) }
     var iconUrl by remember { mutableStateOf(initialApp.iconUrl) }
-    var screenshotsText by remember { mutableStateOf(initialApp.screenshots.joinToString(", ")) }
     var description by remember { mutableStateOf(initialApp.description) }
     var releaseNotes by remember { mutableStateOf(initialApp.releaseNotes) }
-    var supportEmail by remember { mutableStateOf(initialApp.supportEmail) }
     var githubRepoUrl by remember { mutableStateOf(initialApp.githubRepoUrl) }
-    var privacyPolicyUrl by remember { mutableStateOf(initialApp.privacyPolicyUrl) }
     var featured by remember { mutableStateOf(initialApp.featured) }
-    var editorsChoice by remember { mutableStateOf(initialApp.editorsChoice) }
-    var essential by remember { mutableStateOf(initialApp.essential) }
     var published by remember { mutableStateOf(initialApp.published) }
-    var offlineCapable by remember { mutableStateOf(initialApp.offlineCapable) }
     var showOptionalDetails by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -1086,7 +1074,7 @@ private fun AppEditorDialog(
                                     color = cs.primary
                                 )
                                 Text(
-                                    text = "Release notes, icon URL, screenshots, SHA-256 & featured flags",
+                                    text = "Release notes, icon URL, SHA-256 & featured flag",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = cs.onSurfaceVariant,
                                     maxLines = 1,
@@ -1157,30 +1145,11 @@ private fun AppEditorDialog(
                                 )
 
                                 OutlinedTextField(
-                                    value = shortDescription,
-                                    onValueChange = { shortDescription = it },
-                                    label = { Text("Short Tagline (auto from description if blank)") },
-                                    singleLine = true,
-                                    leadingIcon = { Icon(Icons.Default.ShortText, contentDescription = null, tint = cs.primary) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                OutlinedTextField(
                                     value = iconUrl,
                                     onValueChange = { iconUrl = it },
                                     label = { Text("App Icon Image URL") },
                                     singleLine = true,
                                     leadingIcon = { Icon(Icons.Default.Image, contentDescription = null, tint = cs.primary) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                OutlinedTextField(
-                                    value = screenshotsText,
-                                    onValueChange = { screenshotsText = it },
-                                    label = { Text("Screenshot URLs (comma-separated)") },
-                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = cs.primary) },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1195,42 +1164,16 @@ private fun AppEditorDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = supportEmail,
-                                        onValueChange = { supportEmail = it },
-                                        label = { Text("Support Email") },
-                                        singleLine = true,
-                                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp)) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedTextField(
-                                        value = githubRepoUrl,
-                                        onValueChange = { githubRepoUrl = it },
-                                        label = { Text("GitHub Repo URL") },
-                                        singleLine = true,
-                                        leadingIcon = { Icon(Icons.Default.Code, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp)) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-
                                 OutlinedTextField(
-                                    value = privacyPolicyUrl,
-                                    onValueChange = { privacyPolicyUrl = it },
-                                    label = { Text("Privacy Policy URL") },
+                                    value = githubRepoUrl,
+                                    onValueChange = { githubRepoUrl = it },
+                                    label = { Text("GitHub Repo URL") },
                                     singleLine = true,
-                                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = cs.primary) },
+                                    leadingIcon = { Icon(Icons.Default.Code, contentDescription = null, tint = cs.primary) },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                Text(
-                                    text = "Storefront Badges",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = cs.onSurfaceVariant
-                                )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1239,21 +1182,6 @@ private fun AppEditorDialog(
                                         selected = featured,
                                         onClick = { featured = !featured },
                                         label = { Text("Featured") }
-                                    )
-                                    FilterChip(
-                                        selected = editorsChoice,
-                                        onClick = { editorsChoice = !editorsChoice },
-                                        label = { Text("Editor's Choice") }
-                                    )
-                                    FilterChip(
-                                        selected = essential,
-                                        onClick = { essential = !essential },
-                                        label = { Text("Essential") }
-                                    )
-                                    FilterChip(
-                                        selected = offlineCapable,
-                                        onClick = { offlineCapable = !offlineCapable },
-                                        label = { Text("Offline Ready") }
                                     )
                                 }
                             }
@@ -1294,14 +1222,8 @@ private fun AppEditorDialog(
                         ?: 1L
                     val cleanDesc = description.trim()
                         .ifBlank { "$cleanName — Official Android release published on Zayaan Apps." }
-                    val cleanShort = shortDescription.trim()
-                        .ifBlank { cleanDesc.lineSequence().firstOrNull().orEmpty().take(180) }
                     val cleanPkg = packageName.trim()
                         .ifBlank { "com.zayaanapps.${sanitizedSlug.replace("-", "")}" }
-                    val parsedScreenshots = screenshotsText.split(",")
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() }
-                        .take(10)
                     onSave(
                         initialApp.copy(
                             appId = sanitizedSlug,
@@ -1309,25 +1231,18 @@ private fun AppEditorDialog(
                             packageName = cleanPkg,
                             category = category,
                             developerName = developerName.trim(),
-                            shortDescription = cleanShort,
                             versionName = cleanVersion,
                             versionCode = parsedCode,
                             apkFileSize = apkFileSize.trim(),
                             apkDownloadUrl = cleanUrl,
                             sha256Checksum = sha256Checksum.trim(),
                             iconUrl = iconUrl.trim(),
-                            screenshots = parsedScreenshots,
                             description = cleanDesc,
                             releaseNotes = releaseNotes.trim().ifBlank {
                                 if (isNew) "Initial release v$cleanVersion." else "Updated release v$cleanVersion."
                             },
-                            supportEmail = supportEmail.trim().ifBlank { "zayaanapps@gmail.com" },
                             githubRepoUrl = githubRepoUrl.trim(),
-                            privacyPolicyUrl = privacyPolicyUrl.trim(),
                             featured = featured,
-                            editorsChoice = editorsChoice,
-                            essential = essential,
-                            offlineCapable = offlineCapable,
                             published = published
                         )
                     )
@@ -1340,88 +1255,6 @@ private fun AppEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel")
-            }
-        }
-    )
-}
-
-@Composable
-private fun CategoryManagerDialog(
-    categories: List<StoreCategory>,
-    onDismiss: () -> Unit,
-    onAddCategory: (String, String, Long) -> Unit,
-    onDeleteCategory: (String) -> Unit
-) {
-    var newCatName by remember { mutableStateOf("") }
-    var newCatDesc by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Manage Store Categories") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = newCatName,
-                    onValueChange = { newCatName = it },
-                    label = { Text("Category Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = newCatDesc,
-                    onValueChange = { newCatDesc = it },
-                    label = { Text("Description") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = {
-                        if (newCatName.isNotBlank()) {
-                            onAddCategory(newCatName, newCatDesc, categories.size.toLong())
-                            newCatName = ""
-                            newCatDesc = ""
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Save Category")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                categories.forEach { cat ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(cat.name, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                cat.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { onDeleteCategory(cat.id) }) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete Category",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Done")
             }
         }
     )
@@ -1642,7 +1475,6 @@ private fun PublishNewAppScreen(
     var packageManuallyEdited by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf("Tools") }
     var developerName by remember { mutableStateOf("") }
-    var shortDescription by remember { mutableStateOf("") }
     var versionName by remember { mutableStateOf("") }
     var versionCodeText by remember { mutableStateOf("") }
     var apkFileSize by remember { mutableStateOf("") }
@@ -1650,17 +1482,11 @@ private fun PublishNewAppScreen(
     var sha256Checksum by remember { mutableStateOf("") }
     var iconUrl by remember { mutableStateOf("") }
     var ownerAvatarSuggestion by remember { mutableStateOf("") }
-    var screenshotsText by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var releaseNotes by remember { mutableStateOf("") }
-    var supportEmail by remember { mutableStateOf("zayaanapps@gmail.com") }
     var githubRepoUrl by remember { mutableStateOf("") }
-    var privacyPolicyUrl by remember { mutableStateOf("") }
     var featured by remember { mutableStateOf(false) }
-    var editorsChoice by remember { mutableStateOf(false) }
-    var essential by remember { mutableStateOf(false) }
     var published by remember { mutableStateOf(true) }
-    var offlineCapable by remember { mutableStateOf(false) }
     var showOptionalDetails by remember { mutableStateOf(false) }
 
     var availableApkAssets by remember { mutableStateOf<List<GitHubApkAsset>>(emptyList()) }
@@ -1784,14 +1610,10 @@ private fun PublishNewAppScreen(
                     sha256Checksum = resolved.sha256Checksum
                     iconUrl = resolved.iconUrl
                     if (resolved.repoDescription.isNotBlank()) {
-                        shortDescription = resolved.repoDescription
                         description = resolved.repoDescription
                     }
                     if (resolved.releaseNotes.isNotBlank()) {
                         releaseNotes = resolved.releaseNotes
-                    }
-                    if (resolved.homepageUrl.isNotBlank()) {
-                        privacyPolicyUrl = resolved.homepageUrl
                     }
 
                     statusIsError = false
@@ -1836,24 +1658,17 @@ private fun PublishNewAppScreen(
                     packageName = pkg,
                     category = category,
                     developerName = developerName.trim(),
-                    shortDescription = shortDescription.trim().ifBlank { description.trim().take(120) },
                     versionName = versionName.trim().ifBlank { "1.0.0" },
                     versionCode = vCode,
                     apkFileSize = apkFileSize.trim(),
                     apkDownloadUrl = dlUrl,
                     sha256Checksum = sha256Checksum.trim(),
                     iconUrl = iconUrl.trim(),
-                    screenshots = screenshotsText.split(",").map { it.trim() }.filter { it.isNotBlank() },
-                    description = description.trim().ifBlank { shortDescription.trim() },
+                    description = description.trim(),
                     releaseNotes = releaseNotes.trim(),
-                    supportEmail = supportEmail.trim().ifBlank { "zayaanapps@gmail.com" },
                     githubRepoUrl = githubRepoUrl.trim(),
-                    privacyPolicyUrl = privacyPolicyUrl.trim(),
                     featured = featured,
-                    editorsChoice = editorsChoice,
-                    essential = essential,
-                    published = published,
-                    offlineCapable = offlineCapable
+                    published = published
                 )
                 onSave(newApp)
             }
@@ -2430,35 +2245,6 @@ private fun PublishNewAppScreen(
                                         modifier = Modifier.fillMaxWidth()
                                     )
 
-                                    OutlinedTextField(
-                                        value = screenshotsText,
-                                        onValueChange = { screenshotsText = it },
-                                        label = { Text("Screenshot URLs (comma-separated)") },
-                                        leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    OutlinedTextField(
-                                        value = supportEmail,
-                                        onValueChange = { supportEmail = it },
-                                        label = { Text("Support Email") },
-                                        singleLine = true,
-                                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    OutlinedTextField(
-                                        value = privacyPolicyUrl,
-                                        onValueChange = { privacyPolicyUrl = it },
-                                        label = { Text("Privacy Policy / Website URL") },
-                                        singleLine = true,
-                                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2467,21 +2253,6 @@ private fun PublishNewAppScreen(
                                             selected = featured,
                                             onClick = { featured = !featured },
                                             label = { Text("Featured") }
-                                        )
-                                        FilterChip(
-                                            selected = editorsChoice,
-                                            onClick = { editorsChoice = !editorsChoice },
-                                            label = { Text("Editor's Choice") }
-                                        )
-                                        FilterChip(
-                                            selected = essential,
-                                            onClick = { essential = !essential },
-                                            label = { Text("Essential") }
-                                        )
-                                        FilterChip(
-                                            selected = offlineCapable,
-                                            onClick = { offlineCapable = !offlineCapable },
-                                            label = { Text("Offline Ready") }
                                         )
                                     }
                                 }

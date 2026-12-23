@@ -27,7 +27,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -35,12 +39,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WorkOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -209,9 +217,7 @@ fun StoreHomeScreen(
                             app.category.equals(selectedCategory, ignoreCase = true)
 
                         val matchesSubcategory = when (selectedSubcategory) {
-                            "Editor's Choice" -> app.editorsChoice || app.featured
-                            "Essential Apps" -> app.essential
-                            "Offline Ready" -> app.offlineCapable
+                            "Editor's Choice", "Essential Apps" -> app.featured
                             "Under 15 MB" -> parseSizeMegabytes(app.apkFileSize) <= 15.0
                             "Latest v1.0.0.x" -> app.versionName.split(".").size >= 4
                             else -> true
@@ -233,7 +239,6 @@ fun StoreHomeScreen(
                     when (selectedSortOption) {
                         SortOption.RELEVANCE -> base.sortedWith(
                             compareByDescending<StoreApp> { it.featured }
-                                .thenByDescending { it.editorsChoice }
                                 .thenByDescending { it.downloadCount }
                         )
                         SortOption.POPULARITY -> base.sortedByDescending { it.downloadCount }
@@ -354,6 +359,7 @@ fun StoreHomeScreen(
                                 MinimalPillChip(
                                     label = category,
                                     selected = isSelected,
+                                    leadingIcon = storeCategoryIcon(category),
                                     modifier = Modifier.testTag(
                                         "category_chip_${category.lowercase().replace(" ", "_")}"
                                     ),
@@ -425,12 +431,23 @@ fun StoreHomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "Featured",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Featured",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -464,6 +481,12 @@ fun StoreHomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.weight(1f)
                         ) {
+                            Icon(
+                                imageVector = storeCategoryIcon(selectedCategory),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Text(
                                 text = if (selectedCategory == "All") "Apps" else selectedCategory,
                                 style = MaterialTheme.typography.titleMedium,
@@ -847,13 +870,24 @@ private fun FeaturedAppSpotlightCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = app.category,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = storeCategoryIcon(app.category),
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = app.category,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Text(
@@ -871,12 +905,47 @@ private fun FeaturedAppSpotlightCard(
                 val cardVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
                     formatDisplayVersion(resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes).versionName)
                 }
-                Text(
-                    text = if (app.apkFileSize.isNotBlank()) "$cardVer · ${app.apkFileSize}" else cardVer,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NewReleases,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = cardVer,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    if (app.apkFileSize.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SdStorage,
+                                contentDescription = null,
+                                tint = cs.secondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = app.apkFileSize,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
                 PackageInstallStatusBadge(installedStatus = installedStatus)
             }
         }
@@ -928,10 +997,10 @@ fun StoreAppListRowCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (app.editorsChoice) {
+                    if (app.featured) {
                         Icon(
                             imageVector = Icons.Default.Verified,
-                            contentDescription = "Verified",
+                            contentDescription = "Featured",
                             tint = cs.primary,
                             modifier = Modifier.size(14.dp)
                         )
@@ -951,11 +1020,30 @@ fun StoreAppListRowCard(
                     val rowVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
                         formatDisplayVersion(resolveEffectiveStoreVersion(app.versionName, app.versionCode, app.releaseNotes).versionName)
                     }
+                    Icon(
+                        imageVector = Icons.Default.NewReleases,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(12.dp)
+                    )
                     Text(
-                        text = if (app.apkFileSize.isNotBlank()) "$rowVer · ${app.apkFileSize}" else rowVer,
+                        text = rowVer,
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
+                    if (app.apkFileSize.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.Default.SdStorage,
+                            contentDescription = null,
+                            tint = cs.secondary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = app.apkFileSize,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
                     if (app.reviewCount > 0) {
                         Text(
                             text = "·",
@@ -1330,6 +1418,16 @@ private fun parseSizeMegabytes(sizeText: String): Double {
     val match = Regex("([0-9]+(?:\\.[0-9]+)?)").find(sizeText)
     return match?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 15.0
 }
+
+private fun storeCategoryIcon(category: String): androidx.compose.ui.graphics.vector.ImageVector =
+    when (category.lowercase()) {
+        "all" -> Icons.Default.Apps
+        "tools" -> Icons.Default.Build
+        "ai apps" -> Icons.Default.AutoAwesome
+        "productivity" -> Icons.Default.WorkOutline
+        "games" -> Icons.Default.SportsEsports
+        else -> Icons.Default.Category
+    }
 
 private fun isTypoTolerantMatch(target: String, query: String): Boolean {
     if (query.length < 4) return false

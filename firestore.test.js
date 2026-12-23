@@ -48,34 +48,19 @@ function createValidAppPayload(appId, authorUid, overrides = {}) {
     category: "Tools",
     developerName: "Zayaan Apps Studio",
     description: "Scientific and financial calculator with Material 3 design.",
-    shortDescription: "Precision scientific and financial calculator.",
     iconUrl: "https://zayaanapps.github.io/zayaan-apps/icons/calculator.png",
-    screenshots: [
-      "https://zayaanapps.github.io/zayaan-apps/screenshots/calc1.png",
-    ],
     versionName: "1.0.0.2",
     versionCode: 3,
     apkDownloadUrl: "https://github.com/zayaanapps/zayaan-calculator/releases/download/v1.0.0.2/app-release.apk",
     apkFileSize: "14.2 MB",
     releaseNotes: "Added unit converter and currency support.",
     featured: true,
-    editorsChoice: true,
-    essential: true,
     published: true,
     downloadCount: 0,
     ratingSum: 0,
     reviewCount: 0,
     sha256Checksum: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    minAndroidSdk: 24,
-    targetAndroidSdk: 36,
-    architecture: "arm64-v8a, universal",
-    permissionsList: ["INTERNET", "VIBRATE"],
-    privacyPolicyUrl: "https://zayaanapps.github.io/zayaan-apps/privacy",
-    websiteUrl: "https://zayaanapps.github.io/zayaan-apps/",
-    supportEmail: "zayaanapps@gmail.com",
     githubRepoUrl: "https://github.com/zayaanapps/zayaan-apps",
-    offlineCapable: true,
-    pageViews: 0,
     authorUid,
     createdAt: now,
     updatedAt: now,
@@ -116,6 +101,31 @@ test("Bootstrapped admin & author: can create, update, publish/unpublish, and de
   await assertFails(
     adminDb.collection("apps").doc("zayaan-calc").update({
       isVerified: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Backward compatibility: older installed APKs sending optional legacy fields must still succeed on create
+  await assertSucceeds(
+    adminDb.collection("apps").doc("zayaan-legacy-create").set(
+      createValidAppPayload("zayaan-legacy-create", ADMIN_UID, { editorsChoice: true, pageViews: 10 })
+    )
+  );
+
+  // Allow deleting deprecated legacy fields during migration cleanup (triggers allow update with legacy keys in affectedKeys)
+  const legacyBase = createValidAppPayload("zayaan-legacy", ADMIN_UID);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("apps").doc("zayaan-legacy").set({
+      ...legacyBase,
+      shortDescription: "Old summary",
+      editorsChoice: true,
+      essential: false,
+      pageViews: 5,
+    });
+  });
+  await assertSucceeds(
+    adminDb.collection("apps").doc("zayaan-legacy").set({
+      ...legacyBase,
       updatedAt: new Date(Date.now() - 500),
     })
   );
@@ -179,8 +189,6 @@ test("Developer Portal & Collections: user can submit app for approval and creat
       apkFileSize: "11.5 MB",
       sha256Checksum: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       releaseNotes: "Initial submission.",
-      privacyPolicyUrl: "https://zayaanapps.github.io/zayaan-apps/privacy",
-      supportEmail: "dev@example.com",
       status: "PENDING",
       reviewNote: "",
       submitterUid: USER_UID,
@@ -211,7 +219,6 @@ test("User preferences & library: user can sync wishlist, favorites, search hist
   await assertSucceeds(
     userDb.collection("users").doc(USER_UID).set({
       userId: USER_UID,
-      darkMode: true,
       notifyUpdates: true,
       bookmarkedAppIds: ["zayaan-calc"],
       favoriteAppIds: ["zayaan-calc"],
@@ -220,6 +227,39 @@ test("User preferences & library: user can sync wishlist, favorites, search hist
       searchHistory: ["calculator", "notes"],
       createdAt: now,
       updatedAt: now,
+    })
+  );
+
+  // Backward compatibility: older installed APKs sending optional darkMode must still succeed on create
+  await assertSucceeds(
+    otherDb.collection("users").doc(OTHER_UID).set({
+      userId: OTHER_UID,
+      darkMode: true,
+      notifyUpdates: true,
+      bookmarkedAppIds: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Allow deleting legacy darkMode field on existing user doc (triggers allow update with darkMode in affectedKeys)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(OTHER_UID).set({
+      userId: OTHER_UID,
+      darkMode: true,
+      notifyUpdates: true,
+      bookmarkedAppIds: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+  await assertSucceeds(
+    otherDb.collection("users").doc(OTHER_UID).set({
+      userId: OTHER_UID,
+      notifyUpdates: true,
+      bookmarkedAppIds: [],
+      createdAt: now,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 
@@ -377,7 +417,6 @@ test("Cross-device User Sync: owner can sync installed_apps and device_commands,
   await assertSucceeds(
     userDb.collection("users").doc(USER_UID).set({
       userId: USER_UID,
-      darkMode: false,
       themeMode: "SYSTEM",
       email: "regular.user@gmail.com",
       notifyUpdates: true,

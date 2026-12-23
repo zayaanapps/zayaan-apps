@@ -21,15 +21,10 @@
           "type": "string",
           "description": "Store category of the application.",
           "enum": [
-            "Games",
             "Tools",
             "AI Apps",
-            "Entertainment",
             "Productivity",
-            "Education",
-            "Utilities",
-            "Business",
-            "Social & Communication",
+            "Games",
             "Other"
           ]
         },
@@ -41,17 +36,9 @@
           "type": "string",
           "description": "Detailed description of the application features."
         },
-        "shortDescription": {
-          "type": "string",
-          "description": "Optional brief summary shown on cards and details header."
-        },
         "iconUrl": {
           "type": "string",
           "description": "URL to the application icon image."
-        },
-        "screenshots": {
-          "type": "array",
-          "description": "List of screenshot image URLs (up to 10)."
         },
         "versionName": {
           "type": "string",
@@ -77,14 +64,6 @@
           "type": "boolean",
           "description": "Whether the application is highlighted in the Featured carousel."
         },
-        "editorsChoice": {
-          "type": "boolean",
-          "description": "Optional flag for Editor's Choice curation."
-        },
-        "essential": {
-          "type": "boolean",
-          "description": "Optional flag for Essential Apps collection."
-        },
         "published": {
           "type": "boolean",
           "description": "Whether the application is publicly visible in the store catalog."
@@ -105,49 +84,9 @@
           "type": "string",
           "description": "Optional SHA-256 hex digest of the APK for pre-installation integrity verification."
         },
-        "minAndroidSdk": {
-          "type": "integer",
-          "description": "Optional minimum Android API level required."
-        },
-        "targetAndroidSdk": {
-          "type": "integer",
-          "description": "Optional target Android API level."
-        },
-        "architecture": {
-          "type": "string",
-          "description": "Optional CPU architecture support (e.g., arm64-v8a, armeabi-v7a, universal)."
-        },
-        "permissionsList": {
-          "type": "array",
-          "description": "Optional list of Android permissions requested by the APK (up to 15)."
-        },
-        "privacyPolicyUrl": {
-          "type": "string",
-          "description": "Optional link to the app privacy policy."
-        },
-        "websiteUrl": {
-          "type": "string",
-          "description": "Optional link to the official website."
-        },
-        "supportEmail": {
-          "type": "string",
-          "description": "Optional developer support email."
-        },
         "githubRepoUrl": {
           "type": "string",
           "description": "Optional link to the source/release GitHub repository."
-        },
-        "promoVideoUrl": {
-          "type": "string",
-          "description": "Optional promotional video URL."
-        },
-        "offlineCapable": {
-          "type": "boolean",
-          "description": "Optional indicator whether the application works offline."
-        },
-        "pageViews": {
-          "type": "integer",
-          "description": "Optional count of app details views."
         },
         "authorUid": {
           "type": "string",
@@ -172,7 +111,6 @@
         "developerName",
         "description",
         "iconUrl",
-        "screenshots",
         "versionName",
         "versionCode",
         "apkDownloadUrl",
@@ -236,10 +174,6 @@
           "type": "string",
           "description": "Owner Firebase Auth UID."
         },
-        "darkMode": {
-          "type": "boolean",
-          "description": "Whether dark mode is preferred."
-        },
         "notifyUpdates": {
           "type": "boolean",
           "description": "Whether update notifications are enabled."
@@ -286,7 +220,6 @@
       },
       "required": [
         "userId",
-        "darkMode",
         "notifyUpdates",
         "bookmarkedAppIds",
         "createdAt",
@@ -468,14 +401,6 @@
           "type": "string",
           "description": "Changelog / release notes."
         },
-        "privacyPolicyUrl": {
-          "type": "string",
-          "description": "Privacy policy URL."
-        },
-        "supportEmail": {
-          "type": "string",
-          "description": "Developer contact email."
-        },
         "status": {
           "type": "string",
           "description": "Approval workflow status.",
@@ -517,8 +442,6 @@
         "apkFileSize",
         "sha256Checksum",
         "releaseNotes",
-        "privacyPolicyUrl",
-        "supportEmail",
         "status",
         "reviewNote",
         "submitterUid",

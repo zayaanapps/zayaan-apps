@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -977,9 +978,7 @@ fun AppComparisonSectionCard(
                                     Icons.Default.Star
                                 )
                                 CompareMetricLine("Downloads", "${app.downloadCount}", Icons.Default.Download)
-                                CompareMetricLine("Android", "API ${app.minAndroidSdk}+ → ${app.targetAndroidSdk}", Icons.Default.PhoneAndroid)
-                                CompareMetricLine("Offline", if (app.offlineCapable) "Ready" else "Online", Icons.Default.OfflineBolt)
-                                CompareMetricLine("Permissions", "${app.permissionsList.size} declared", Icons.Default.Security)
+                                CompareMetricLine("Package", app.packageName.ifBlank { "—" }, Icons.Default.Inventory2)
 
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
