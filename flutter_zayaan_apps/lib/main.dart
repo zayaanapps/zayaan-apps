@@ -3653,12 +3653,8 @@ class _ZayaanResponsiveShellState extends State<ZayaanResponsiveShell> {
       notesCtrl,
       devCtrl,
       iconCtrl,
-      shotsCtrl,
       shaCtrl,
-      shortCtrl,
-      emailCtrl,
       repoCtrl,
-      policyCtrl,
     ]) {
       c.dispose();
     }
