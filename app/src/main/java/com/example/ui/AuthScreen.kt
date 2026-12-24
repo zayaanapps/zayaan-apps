@@ -29,7 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shop
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -507,7 +507,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     Spacer(modifier = Modifier.height(20.dp))
 
                     FeatureBulletRow(
-                        icon = Icons.Default.Verified,
+                        icon = Icons.Default.VerifiedUser,
                         title = "Android APK Installer & Update Checker",
                         subtitle = "Direct GitHub Releases download with versionCode comparison"
                     )

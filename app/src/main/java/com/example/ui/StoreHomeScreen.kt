@@ -73,8 +73,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +130,7 @@ fun StoreHomeScreen(
     onAppClick: (StoreApp) -> Unit,
     onQuickActionClick: ((StoreApp) -> Unit)? = null,
     onCancelDownload: (String) -> Unit = {},
+    onNavigateToMyApps: () -> Unit = {},
     onSeedDefaultCatalog: () -> Unit
 ) {
     when (appsState) {
@@ -264,6 +267,10 @@ fun StoreHomeScreen(
                 allApps.filter { it.featured }.take(5)
             }
 
+            val updatableCount = remember(allApps, installedStatuses) {
+                allApps.count { installedStatuses[it.packageName]?.updateAvailable == true }
+            }
+
             val isDefaultDiscoveryView = searchQuery.isBlank() &&
                 selectedCategory == "All" &&
                 selectedSubcategory == "All" &&
@@ -278,11 +285,13 @@ fun StoreHomeScreen(
                 contentPadding = PaddingValues(top = 12.dp, bottom = 100.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 1. Clean Minimal Header
+                // 1. Clean Ambient Header with Custom Verified Seal & Quick Updates Shortcut
                 item {
                     StoreMinimalHeader(
                         totalAppsCount = allApps.size,
-                        storeVersionName = liveStoreVersion
+                        updatableCount = updatableCount,
+                        storeVersionName = liveStoreVersion,
+                        onUpdatesClick = onNavigateToMyApps
                     )
                 }
 
@@ -584,15 +593,30 @@ fun StoreHomeScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(28.dp),
+                                    .padding(horizontal = 24.dp, vertical = 22.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.SearchOff,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(36.dp)
+                                val emptyPreviewPainter = if (LocalInspectionMode.current) {
+                                    painterResource(id = R.drawable.img_empty_catalog_art_1798105449118)
+                                } else {
+                                    null
+                                }
+                                AsyncImage(
+                                    model = R.drawable.img_empty_catalog_art_1798105449118,
+                                    contentDescription = "Store catalog illustration",
+                                    placeholder = emptyPreviewPainter,
+                                    error = emptyPreviewPainter,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .width(176.dp)
+                                        .height(112.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.16f),
+                                            RoundedCornerShape(14.dp)
+                                        )
                                 )
                                 Text(
                                     text = if (isDefaultDiscoveryView) "No apps published yet" else "No matching apps",
@@ -609,7 +633,7 @@ fun StoreHomeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (!isDefaultDiscoveryView) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     OutlinedButton(onClick = onResetFilters) {
                                         Text("Reset")
                                     }
@@ -638,69 +662,146 @@ fun StoreHomeScreen(
 @Composable
 private fun StoreMinimalHeader(
     totalAppsCount: Int,
-    storeVersionName: String
+    updatableCount: Int,
+    storeVersionName: String,
+    onUpdatesClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
+    val bannerPreview = if (LocalInspectionMode.current) {
+        painterResource(id = R.drawable.img_store_hero_banner_1795021164708)
+    } else {
+        null
+    }
+
+    Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.22f)),
+        colors = CardDefaults.cardColors(containerColor = cs.surface)
     ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.zayaan_logo_badge),
-                contentDescription = "Zayaan Apps Logo",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
+        Box(modifier = Modifier.fillMaxWidth()) {
+            AsyncImage(
+                model = R.drawable.img_store_hero_banner_1795021164708,
+                contentDescription = null,
+                placeholder = bannerPreview,
+                error = bannerPreview,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
             )
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                cs.surface.copy(alpha = 0.96f),
+                                cs.surface.copy(alpha = 0.90f),
+                                cs.surface.copy(alpha = 0.72f)
+                            )
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.zayaan_logo_badge),
+                        contentDescription = "Zayaan Apps Logo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(
+                                1.dp,
+                                cs.outline.copy(alpha = 0.20f),
+                                RoundedCornerShape(12.dp)
+                            )
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Zayaan Apps",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = cs.onSurface,
+                                maxLines = 1
+                            )
+                            ZayaanVerifiedSeal(size = 16.dp, badgeDescription = "Verified Store")
+                        }
+                        Text(
+                            text = if (totalAppsCount == 1) "1 verified app" else "$totalAppsCount verified apps",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Zayaan Apps",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onSurface,
-                        maxLines = 1
-                    )
-                    Icon(
-                        imageVector = Icons.Default.Verified,
-                        contentDescription = "Verified",
-                        tint = cs.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    if (updatableCount > 0) {
+                        Surface(
+                            color = cs.primaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onUpdatesClick)
+                                .testTag("header_updates_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "View updates",
+                                    tint = cs.onPrimaryContainer,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "$updatableCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        color = cs.surface.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, cs.outline.copy(alpha = 0.18f))
+                    ) {
+                        Text(
+                            text = "v$storeVersionName",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
                 }
-                Text(
-                    text = if (totalAppsCount == 1) "1 verified app" else "$totalAppsCount verified apps",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1
-                )
             }
-        }
-
-        Surface(
-            color = cs.surfaceVariant.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text(
-                text = "v$storeVersionName",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = cs.onSurfaceVariant,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
         }
     }
 }
@@ -863,13 +964,22 @@ private fun FeaturedAppSpotlightCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(
-                        text = app.appName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = app.appName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (app.featured) {
+                            ZayaanVerifiedSeal(size = 14.dp, badgeDescription = "Featured")
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -998,12 +1108,7 @@ fun StoreAppListRowCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (app.featured) {
-                        Icon(
-                            imageVector = Icons.Default.Verified,
-                            contentDescription = "Featured",
-                            tint = cs.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
+                        ZayaanVerifiedSeal(size = 14.dp, badgeDescription = "Featured")
                     }
                 }
                 Text(
@@ -1394,11 +1499,10 @@ fun PackageInstallStatusBadge(installedStatus: InstalledPackageStatus?) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Installed",
-                        tint = cs.onSecondaryContainer,
-                        modifier = Modifier.size(14.dp)
+                    InstalledCheckBadge(
+                        size = 14.dp,
+                        accentColor = cs.onSecondaryContainer,
+                        badgeDescription = "Installed"
                     )
                     Text(
                         text = "Installed",

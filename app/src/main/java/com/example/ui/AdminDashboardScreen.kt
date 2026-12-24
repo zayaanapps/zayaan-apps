@@ -1837,11 +1837,15 @@ private fun PublishNewAppScreen(
                                         if (isVerifyingApk) {
                                             Text("$verifyProgress%", fontWeight = FontWeight.SemiBold)
                                         } else {
-                                            Icon(
-                                                imageVector = if (apkBinaryVerified) Icons.Default.Verified else Icons.Default.Security,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                            if (apkBinaryVerified) {
+                                                ZayaanVerifiedSeal(size = 16.dp, badgeDescription = "Verified")
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Security,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = if (apkBinaryVerified) "Verified" else "Verify APK",
@@ -1925,12 +1929,20 @@ private fun PublishNewAppScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (statusIsError) Icons.Default.Close else Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = if (statusIsError) cs.onErrorContainer else cs.onPrimaryContainer,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        if (statusIsError) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = null,
+                                                tint = cs.onErrorContainer,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            InstalledCheckBadge(
+                                                size = 16.dp,
+                                                accentColor = cs.onPrimaryContainer,
+                                                badgeDescription = null
+                                            )
+                                        }
                                         Text(
                                             text = statusMessage!!,
                                             color = if (statusIsError) cs.onErrorContainer else cs.onPrimaryContainer,

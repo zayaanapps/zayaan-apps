@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
@@ -67,7 +68,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Update
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AssistChip
@@ -100,6 +101,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -327,12 +329,7 @@ fun AppDetailScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (app.featured) {
-                                    Icon(
-                                        imageVector = Icons.Default.Verified,
-                                        contentDescription = "Featured",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                    ZayaanVerifiedSeal(size = 18.dp, badgeDescription = "Featured")
                                 }
                             }
                             Row(
@@ -353,24 +350,51 @@ fun AppDetailScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            val clipboardManager = LocalClipboardManager.current
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .clickable {
+                                        if (app.packageName.isNotBlank()) {
+                                            clipboardManager.setText(AnnotatedString(app.packageName))
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Copied ${app.packageName}",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Inventory2,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = app.packageName,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Inventory2,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy package name",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(3.dp))
                             FlowRow(
@@ -538,19 +562,19 @@ fun AppDetailScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (installedStatus.updateAvailable) {
-                                        Icons.Default.SystemUpdate
-                                    } else {
-                                        Icons.Default.CheckCircle
-                                    },
-                                    contentDescription = "Installed status",
-                                    tint = if (installedStatus.updateAvailable) {
-                                        MaterialTheme.colorScheme.onTertiaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    }
-                                )
+                                if (installedStatus.updateAvailable) {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = "Installed status",
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                } else {
+                                    InstalledCheckBadge(
+                                        size = 22.dp,
+                                        accentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        badgeDescription = "Installed status"
+                                    )
+                                }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     val effectiveVer = remember(app.versionName, app.versionCode, app.releaseNotes) {
@@ -1156,7 +1180,7 @@ fun AppDetailScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column {
-                            SpecKeyValueRow("Developer", app.developerName, Icons.Default.Verified)
+                            SpecKeyValueRow("Developer", app.developerName, Icons.Default.VerifiedUser)
                             SpecRowDivider()
                             SpecKeyValueRow("Support", com.example.data.STORE_SUPPORT_EMAIL, Icons.Default.Email)
                             SpecRowDivider()
@@ -1170,7 +1194,7 @@ fun AppDetailScreen(
                     ) {
                         CompactActionChip(
                             label = "Developer Profile",
-                            icon = Icons.Default.Verified,
+                            icon = Icons.Default.VerifiedUser,
                             onClick = { showDeveloperProfile.value = true }
                         )
                         if (app.githubRepoUrl.isNotBlank()) {
@@ -2197,11 +2221,10 @@ fun MyAppsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(16.dp)
+                        InstalledCheckBadge(
+                            size = 16.dp,
+                            accentColor = cs.primary,
+                            badgeDescription = "All apps up to date"
                         )
                         Text(
                             text = "All apps up to date",
@@ -2850,12 +2873,7 @@ private fun MyAppsCompactRowCard(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     if (app.featured) {
-                        Icon(
-                            imageVector = Icons.Default.Verified,
-                            contentDescription = "Featured",
-                            tint = cs.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
+                        ZayaanVerifiedSeal(size = 13.dp, badgeDescription = "Featured")
                     }
                 }
                 Text(

@@ -748,20 +748,16 @@ fun VersionHistoryAndChecksumDialog(
                                         }
                                         if (info.isInstalledOnDevice) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Icon(
-                                                    imageVector = if (info.signatureMatchesInstalled) {
-                                                        Icons.Default.Verified
-                                                    } else {
-                                                        Icons.Default.Warning
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = if (info.signatureMatchesInstalled) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.error
-                                                    },
-                                                    modifier = Modifier.size(15.dp)
-                                                )
+                                                if (info.signatureMatchesInstalled) {
+                                                    ZayaanVerifiedSeal(size = 15.dp, badgeDescription = null)
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Warning,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Text(
                                                     text = if (info.signatureMatchesInstalled) {
@@ -1235,11 +1231,7 @@ fun UsersDevelopersAndRolesDialog(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            ZayaanVerifiedSeal(size = 20.dp, badgeDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -1533,11 +1525,7 @@ fun DeveloperProfileDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Verified,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                ZayaanVerifiedSeal(size = 20.dp, badgeDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(developerName)
             }

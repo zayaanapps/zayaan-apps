@@ -27,4 +27,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/zayaan_logo.png
+    - assets/store_banner_art.jpg
+    - assets/empty_catalog_art.jpg
 

@@ -132,11 +132,9 @@ fun WebDevOpsAndSettingsScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = "Verified",
-                                    tint = cs.primary,
-                                    modifier = Modifier.size(15.dp)
+                                ZayaanVerifiedSeal(
+                                    size = 16.dp,
+                                    badgeDescription = "Verified"
                                 )
                             }
                             Text(
@@ -353,11 +351,10 @@ fun WebDevOpsAndSettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         if (canInstallUnknownApps) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Allowed",
-                                tint = cs.primary,
-                                modifier = Modifier.size(20.dp)
+                            InstalledCheckBadge(
+                                size = 20.dp,
+                                accentColor = cs.primary,
+                                badgeDescription = "Allowed"
                             )
                         } else {
                             FilledTonalButton(

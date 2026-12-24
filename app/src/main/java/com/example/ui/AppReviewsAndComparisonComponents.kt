@@ -37,7 +37,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -655,13 +655,11 @@ private fun ReviewItemCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = "Verified Device Install",
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                ZayaanVerifiedSeal(
+                                    size = 13.dp,
+                                    badgeDescription = "Verified Device Install"
                                 )
-                                Spacer(modifier = Modifier.width(3.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Verified Install",
                                     style = MaterialTheme.typography.labelSmall,
@@ -965,7 +963,7 @@ fun AppComparisonSectionCard(
                                         status?.isInstalled == true -> "Installed v${status.installedVersionName}"
                                         else -> "Not Installed"
                                     },
-                                    Icons.Default.Verified
+                                    Icons.Default.VerifiedUser
                                 )
                                 CompareMetricLine("APK Size", app.apkFileSize, Icons.Default.SdStorage)
                                 CompareMetricLine(

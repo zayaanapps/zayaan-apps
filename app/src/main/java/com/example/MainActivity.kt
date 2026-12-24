@@ -597,6 +597,7 @@ fun AuthenticatedStoreShell(
                                                 }
                                             },
                                             onCancelDownload = { viewModel.cancelActiveDownload(it) },
+                                            onNavigateToMyApps = { currentTab = ZayaanTab.MY_APPS },
                                             onSeedDefaultCatalog = { viewModel.checkAllCatalogUpdates(silent = false) }
                                         )
                                     }
